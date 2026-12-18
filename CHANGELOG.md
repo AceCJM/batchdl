@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
 ### Added
 - **Web interface.** `batchdl daemon --web [HOST:]PORT` (or `BATCHDL_WEB`) serves a web page from the daemon, with the same features as the terminal UI: new batches with live URL checking, active runs with per-file progress and live edits, history, settings, and the event and daemon logs. It works on phones. `BATCHDL_WEB_PASSWORD` turns on a password; `BATCHDL_BROWSE_ROOT` limits it to one folder. No new dependencies.
 - **Docker image and Unraid app.** `ghcr.io/acecjm/batchdl` (amd64 and arm64) runs the daemon with the web interface on port 8977, with `/config` and `/downloads` volumes, `PUID`/`PGID`/`UMASK`, and a health check. `unraid/batchdl.xml` is an Unraid template. CI builds, tests and publishes the image.
