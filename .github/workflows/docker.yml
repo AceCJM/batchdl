@@ -48,7 +48,8 @@ jobs:
           curl -fs -u any:pw http://127.0.0.1:8977/api/config | grep -q '"/downloads"'
           # the daemon runs as PUID:PGID and its files belong to that user
           test "$(docker exec bdl sh -c 'stat -c %u:%g /config/state.db')" = 1234:1234
-          docker top bdl -eo user,args | grep 'batchdl.py daemon' | grep -q '^1234 '
+          docker exec bdl sh -c 'tr "\\0" " " < /proc/1/cmdline' | grep -q 'batchdl.py daemon'
+          test "$(docker exec bdl stat -c %u:%g /proc/1)" = 1234:1234
           for i in $(seq 90); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' bdl)" = healthy ] && break
             sleep 1
