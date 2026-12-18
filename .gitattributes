@@ -1,0 +1,5 @@
+# Keep Unix line endings so install.sh and the scripts work after a checkout on Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.service text eol=lf

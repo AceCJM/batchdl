@@ -1,0 +1,60 @@
+# Configuration
+
+All settings can be changed from the menus (**Download config** and **Settings**) and take effect immediately, including for downloads already running. They are stored as JSON in `~/.config/batchdl/config.json` (mode 600). You can also edit that file by hand; run `systemctl --user reload batchdl` afterwards (or restart the daemon) so the running daemon picks up the change.
+
+## Download config
+
+| Key | Menu label | Type | Default | What it does |
+|---|---|---|---|---|
+| `max_concurrent` | Max concurrent downloads | integer | `2` | Total files downloading at once, across all runs. |
+| `max_per_host` | Max connections per host | integer | `2` | Cap per server. Keep low (1-2) for mirrors that send 429 Too Many Requests. |
+| `requests_per_sec` | Requests per second (per host) | number | `1.0` | Spacing between new HTTP requests to one server, including folder listings. |
+| `max_retries` | Max retries (HTTP errors) | integer | `10` | Retries for HTTP errors like 429/5xx before a file is marked failed. Network drops always retry and never count toward this. |
+| `retry_base_delay` | Retry base delay (s) | number | `5.0` | First wait after an error; doubles each retry. |
+| `retry_max_delay` | Retry max delay (s) | number | `300.0` | Longest wait between retries. |
+| `bandwidth_limit_kbps` | Bandwidth limit (KiB/s, 0=off) | integer | `0` | Global download speed cap. |
+| `connect_timeout` | Network timeout (s) | integer | `30` | Give up on a stalled connection after this long, then retry. |
+| `existing_files` | Existing files | `skip` / `overwrite` / `rename` | `skip` | skip: keep files that already exist with the right size. overwrite: always download again. rename: save as 'name (1).ext'. |
+| `probe_sizes` | Look up file sizes up front | on/off | on | Ask the server for each file's size while listing, for accurate totals, ETA and disk-space checks. Costs one small request per file. |
+
+## Settings
+
+| Key | Menu label | Type | Default | What it does |
+|---|---|---|---|---|
+| `editor` | Editor | text | (empty) | Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi. |
+| `user_agent` | User-Agent | text | `batchdl/<version>` | Sent with every request. |
+| `headers` | Extra HTTP headers | list | (empty) | Extra 'Name: value' headers, e.g. a Cookie, separated by ';;'. |
+| `auth_user` | HTTP basic auth user | text | (empty) | Leave empty if the mirror uses IP access. |
+| `auth_pass` | HTTP basic auth password | text (hidden) | (empty) | Stored in config.json (mode 600). |
+| `disk_margin_gb` | Keep free disk space (GiB) | number | `2.0` | Pause a run instead of filling the disk past this margin. |
+| `keep_part_on_remove` | Keep .part files on remove | on/off | off | When removing a URL or file from a run, keep its partial download. |
+| `checkpoint_mb` | Checkpoint every (MiB) | integer | `8` | How often partial downloads are flushed to disk and recorded. |
+| `ascii_ui` | ASCII-only interface | on/off | off | Use plain characters if boxes look broken. |
+| `output_dir` | Default output directory | path | (empty) | Empty means the directory you start batchdl from. |
+
+## Per-run settings
+
+Inside a run (Active runs → open a run) press `c` to cap that run's concurrent downloads. The global *Max concurrent downloads* and *Max connections per host* limits still apply on top, so several runs together never exceed them.
+
+## Tuning for strict mirrors
+
+If a mirror answers **429 Too Many Requests**, it is limiting connections or request rate per IP:
+
+- Set *Max connections per host* to `1` and *Requests per second* to `0.5` or `1`.
+- Raise *Max connections per host* one step at a time; drop back when 429s start.
+- Turning off *Look up file sizes up front* saves one request per file during listing, at the cost of less accurate totals and ETA until each file starts.
+
+batchdl already honours `Retry-After` and pauses the whole host during a 429 cooldown, so occasional 429s are handled without failing files.
+
+## File locations
+
+| Path | Contents |
+|---|---|
+| `~/.config/batchdl/config.json` | Settings |
+| `~/.local/share/batchdl/state.db` | Runs, URLs, per-file progress and checkpoints (SQLite) |
+| `~/.local/share/batchdl/batchdl.log` | Daemon log (rotated at 2 MiB, 3 kept) |
+| `~/.local/share/batchdl/daemon.sock` | Socket the interface uses to talk to the daemon |
+| `~/.local/share/batchdl/app/` | Installed program |
+| `~/.config/systemd/user/batchdl.service` | systemd user unit |
+
+The environment variables `BATCHDL_CONFIG_DIR` and `BATCHDL_DATA_DIR` override the two directories (the tests use this).

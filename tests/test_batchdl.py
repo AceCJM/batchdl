@@ -1,0 +1,396 @@
+"""End-to-end tests against a local mirror with Range support and fault injection.
+Run from the batchdl folder:  python -m unittest discover -s tests -v
+"""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.parse
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+TMP = tempfile.mkdtemp(prefix="batchdl-test-")
+os.environ["BATCHDL_DATA_DIR"] = os.path.join(TMP, "data")
+os.environ["BATCHDL_CONFIG_DIR"] = os.path.join(TMP, "config")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from batchdl import config, downloader, listing, net  # noqa: E402
+from batchdl.db import DB  # noqa: E402
+from batchdl.engine import Engine  # noqa: E402
+
+MIRROR = os.path.join(TMP, "mirror")
+
+
+class Faults:
+    lock = threading.Lock()
+    once_429 = set()        # paths answering 429 once
+    drop_after = {}         # path -> bytes, connection dropped once after that many
+    delay = 0.0             # seconds to sleep per 64 KiB chunk
+    requests = []
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=MIRROR, **kw)
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        with Faults.lock:
+            Faults.requests.append((path, self.headers.get("Range")))
+            if path in Faults.once_429:
+                Faults.once_429.discard(path)
+                self.send_response(429)
+                self.send_header("Retry-After", "1")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+        fs = self.translate_path(self.path)
+        if os.path.isdir(fs):
+            return super().do_GET()
+        if not os.path.isfile(fs):
+            self.send_error(404)
+            return
+        size = os.path.getsize(fs)
+        etag = '"%x-%x"' % (int(os.path.getmtime(fs)), size)
+        start, end = 0, size - 1
+        rng = self.headers.get("Range")
+        if_range = self.headers.get("If-Range")
+        partial = False
+        if rng and (not if_range or if_range == etag):
+            a, _, b = rng.replace("bytes=", "").partition("-")
+            start = int(a)
+            end = int(b) if b else size - 1
+            if start >= size:
+                self.send_response(416)
+                self.send_header("Content-Range", "bytes */%d" % size)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            end = min(end, size - 1)
+            partial = True
+        self.send_response(206 if partial else 200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("ETag", etag)
+        self.send_header("Accept-Ranges", "bytes")
+        self.send_header("Content-Length", str(end - start + 1))
+        if partial:
+            self.send_header("Content-Range", "bytes %d-%d/%d" % (start, end, size))
+        self.end_headers()
+        with Faults.lock:
+            drop = Faults.drop_after.pop(path, None)
+        sent = 0
+        with open(fs, "rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(65536, left))
+                if not chunk:
+                    break
+                if drop is not None and sent + len(chunk) > drop:
+                    self.wfile.write(chunk[:max(0, drop - sent)])
+                    self.wfile.flush()
+                    self.close_connection = True
+                    try:
+                        self.connection.shutdown(2)
+                    except OSError:
+                        pass
+                    return
+                self.wfile.write(chunk)
+                sent += len(chunk)
+                left -= len(chunk)
+                if Faults.delay:
+                    time.sleep(Faults.delay)
+
+
+def make_file(rel, size, seed):
+    p = os.path.join(MIRROR, rel)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    block = hashlib.sha256(str(seed).encode()).digest() * 2048  # 64 KiB pattern
+    with open(p, "wb") as f:
+        left = size
+        i = 0
+        while left > 0:
+            b = (block[i % 7:] + block[:i % 7])[:min(len(block), left)]
+            f.write(b)
+            left -= len(b)
+            i += 1
+    return p
+
+
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+TREE = {
+    "Media/TV_Shows/Show Name/Season 1/S01E01 Pilot.mkv": 3_000_000,
+    "Media/TV_Shows/Show Name/Season 1/S01E02.mkv": 2_500_000,
+    "Media/TV_Shows/Show Name/Season 2/S02E01.mkv": 1_000_000,
+    "Media/TV_Shows/Show Name/Season 10/S10E01.mkv": 1_000_000,
+    "Media/TV_Shows/Show Name/info.nfo": 1234,
+    "Media/Movies/Big Movie (2020).mkv": 25_000_000,
+    "Media/Movies/Small.mkv": 400_000,
+}
+
+
+def setUpModule():
+    global SERVER, BASE
+    for i, (rel, size) in enumerate(TREE.items()):
+        make_file(rel, size, i)
+    class QuietServer(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            pass  # aborted connections are expected (fault injection, cancelled downloads)
+
+    SERVER = QuietServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=SERVER.serve_forever, daemon=True).start()
+    BASE = "http://127.0.0.1:%d/" % SERVER.server_address[1]
+    cfg = config.defaults()
+    cfg.update(requests_per_sec=200, retry_base_delay=0.3, retry_max_delay=2, max_concurrent=3,
+               max_per_host=3, disk_margin_gb=0, checkpoint_mb=1, connect_timeout=5)
+    config.ensure_dirs()
+    config.save(cfg)
+
+
+def tearDownModule():
+    SERVER.shutdown()
+    shutil.rmtree(TMP, ignore_errors=True)
+
+
+def wait_for(pred, timeout=60, step=0.1):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(step)
+    return False
+
+
+class TestListing(unittest.TestCase):
+    def test_walk_order_and_names(self):
+        cfg = config.load()
+        got = []
+        listing.walk(BASE + "Media/TV_Shows/Show%20Name/", lambda u: net.fetch_text(u, cfg),
+                     lambda u, parts: got.append("/".join(parts)))
+        self.assertEqual(got, [
+            "Show Name/info.nfo",
+            "Show Name/Season 1/S01E01 Pilot.mkv",
+            "Show Name/Season 1/S01E02.mkv",
+            "Show Name/Season 2/S02E01.mkv",
+            "Show Name/Season 10/S10E01.mkv",
+        ])
+
+    def test_parse_index_filters_parent_and_sort_links(self):
+        html = ('<a href="../">Parent</a><a href="?C=N;O=D">Name</a><a href="/">root</a>'
+                '<a href="https://other.example/x">x</a><a href="Season%201/">Season 1/</a>'
+                '<a href="ep%202.mkv">ep 2.mkv</a><a href="ep%2010.mkv">ep 10.mkv</a>')
+        dirs, files = listing.parse_index(html, "http://h/Media/Show/")
+        self.assertEqual([d[0] for d in dirs], ["Season 1"])
+        self.assertEqual([f[0] for f in files], ["ep 2.mkv", "ep 10.mkv"])
+
+    def test_safe_name(self):
+        self.assertEqual(listing.safe_name("../a/b"), ".._a_b")
+        self.assertEqual(listing.safe_name(".."), "_")
+
+
+class TestDownloader(unittest.TestCase):
+    def _job(self, row, cancel=None, ckpts=None):
+        cfg = config.load()
+        ckpts = ckpts if ckpts is not None else []
+
+        def on_meta(**kw):
+            row.update({k: v for k, v in kw.items() if v is not None})
+
+        def on_ckpt(n):
+            row["bytes_done"] = n
+            ckpts.append(n)
+        return downloader.Job(row, cfg, cancel or threading.Event(), on_checkpoint=on_ckpt,
+                              on_meta=on_meta)
+
+    def test_resume_after_dropped_connection(self):
+        rel = "Media/Movies/Big Movie (2020).mkv"
+        dest = os.path.join(TMP, "out1", "big.mkv")
+        url = net.normalize_url(BASE + rel)
+        row = {"url": url, "dest": dest, "bytes_done": 0, "size": None, "etag": None,
+               "last_modified": None}
+        Faults.drop_after["/" + rel] = 7_000_000
+        with self.assertRaises(net.RetryableError):
+            downloader.download(self._job(row))
+        self.assertFalse(os.path.exists(dest))
+        part = os.path.getsize(dest + ".part")
+        self.assertEqual(part, row["bytes_done"])
+        self.assertTrue(0 < part <= 7_000_000)
+        Faults.requests.clear()
+        status, path, size = downloader.download(self._job(row))
+        self.assertEqual(status, "done")
+        self.assertEqual(Faults.requests[-1][1], "bytes=%d-" % part)  # really resumed
+        self.assertEqual(sha(dest), sha(os.path.join(MIRROR, rel)))
+        self.assertFalse(os.path.exists(dest + ".part"))
+
+    def test_torn_tail_is_truncated_to_checkpoint(self):
+        rel = "Media/TV_Shows/Show Name/Season 1/S01E01 Pilot.mkv"
+        src = os.path.join(MIRROR, rel)
+        dest = os.path.join(TMP, "out2", "ep.mkv")
+        os.makedirs(os.path.dirname(dest))
+        with open(src, "rb") as f:
+            good = f.read(1_000_000)
+        with open(dest + ".part", "wb") as f:  # checkpointed 1 MB, then 300 KB of garbage
+            f.write(good + b"\xff" * 300_000)
+        row = {"url": net.normalize_url(BASE + rel), "dest": dest, "bytes_done": 1_000_000,
+               "size": None, "etag": None, "last_modified": None}
+        downloader.download(self._job(row))
+        self.assertEqual(sha(dest), sha(src))
+
+    def test_server_ignoring_range_restarts_cleanly(self):
+        rel = "Media/Movies/Small.mkv"
+        dest = os.path.join(TMP, "out3", "small.mkv")
+        os.makedirs(os.path.dirname(dest))
+        with open(dest + ".part", "wb") as f:
+            f.write(b"x" * 1000)
+        # stale validator -> server sends 200 full body
+        row = {"url": net.normalize_url(BASE + rel), "dest": dest, "bytes_done": 1000,
+               "size": None, "etag": '"stale"', "last_modified": None}
+        downloader.download(self._job(row))
+        self.assertEqual(sha(dest), sha(os.path.join(MIRROR, rel)))
+
+    def test_skip_existing(self):
+        rel = "Media/Movies/Small.mkv"
+        dest = os.path.join(TMP, "out4", "small.mkv")
+        os.makedirs(os.path.dirname(dest))
+        shutil.copy(os.path.join(MIRROR, rel), dest)
+        row = {"url": net.normalize_url(BASE + rel), "dest": dest, "bytes_done": 0,
+               "size": None, "etag": None, "last_modified": None}
+        with self.assertRaises(downloader.SkipExisting):
+            downloader.download(self._job(row))
+
+
+class TestEngine(unittest.TestCase):
+    def setUp(self):
+        self.dbpath = os.path.join(TMP, "e-%s.db" % self._testMethodName)
+        self.db = DB(self.dbpath)
+        self.eng = Engine(self.db)
+        self.eng.start()
+        self.out = os.path.join(TMP, "eng-" + self._testMethodName)
+
+    def tearDown(self):
+        Faults.delay = 0
+        self.eng.stop()
+        self.db.close()
+
+    def run_status(self, rid):
+        return self.db.run(rid)["status"]
+
+    def test_folder_and_file_with_429(self):
+        Faults.once_429.add("/Media/Movies/Small.mkv")
+        rid = self.eng.create_run("t", self.out, [BASE + "Media/TV_Shows/Show%20Name/",
+                                                  BASE + "Media/Movies/Small.mkv"])
+        self.assertTrue(wait_for(lambda: self.run_status(rid) in ("completed", "incomplete"), 60),
+                        self.eng.run_detail(rid))
+        self.assertEqual(self.run_status(rid), "completed")
+        for rel in TREE:
+            if rel.startswith("Media/TV_Shows/"):
+                local = os.path.join(self.out, rel[len("Media/TV_Shows/"):])
+                self.assertEqual(sha(local), sha(os.path.join(MIRROR, rel)), rel)
+        self.assertEqual(sha(os.path.join(self.out, "Small.mkv")),
+                         sha(os.path.join(MIRROR, "Media/Movies/Small.mkv")))
+        msgs = [e["msg"] for e in self.db.events(rid)]
+        self.assertTrue(any("429" in m for m in msgs), msgs)
+        summary = self.eng.status()["runs"][0]
+        self.assertEqual(summary["files_done"], 6)
+        self.assertEqual(summary["bytes_done"], summary["bytes_total"])
+
+    def test_add_and_remove_while_running(self):
+        Faults.delay = 0.02  # ~3 MB/s per connection
+        rid = self.eng.create_run("t", self.out, [BASE + "Media/Movies/Big%20Movie%20(2020).mkv",
+                                                  BASE + "Media/TV_Shows/Show%20Name/Season%2010/"])
+        self.assertTrue(wait_for(lambda: self.eng.status()["active"] > 0, 20))
+        self.eng.add_urls(rid, [BASE + "Media/Movies/Small.mkv"])
+        big = [s for s in self.db.sources(rid) if "Big" in s["url"]][0]
+        self.eng.remove_source(big["id"])
+        Faults.delay = 0
+        self.assertTrue(wait_for(lambda: self.run_status(rid) in ("completed", "incomplete"), 60))
+        self.assertEqual(self.run_status(rid), "completed")
+        self.assertTrue(os.path.exists(os.path.join(self.out, "Small.mkv")))
+        self.assertTrue(os.path.exists(os.path.join(self.out, "Season 10", "S10E01.mkv")))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "Big Movie (2020).mkv")))
+        self.assertFalse(os.path.exists(os.path.join(self.out, "Big Movie (2020).mkv.part")))
+        files = {f["rel_path"]: f["status"] for f in self.db.files(rid)}
+        self.assertEqual(files["Big Movie (2020).mkv"], "removed")
+
+    def test_pause_resume_and_404(self):
+        Faults.delay = 0.02
+        rid = self.eng.create_run("t", self.out, [BASE + "Media/Movies/Big%20Movie%20(2020).mkv",
+                                                  BASE + "Media/Movies/missing.mkv"])
+        self.assertTrue(wait_for(lambda: self.eng.status()["active"] > 0, 20))
+        time.sleep(1)
+        self.eng.pause_run(rid)
+        self.assertTrue(wait_for(lambda: self.eng.status()["active"] == 0, 10))
+        f = [x for x in self.db.files(rid) if "Big" in x["rel_path"]][0]
+        self.assertEqual(f["status"], "queued")
+        self.assertGreater(f["bytes_done"], 0)
+        Faults.delay = 0
+        self.eng.resume_run(rid)
+        self.assertTrue(wait_for(lambda: self.run_status(rid) in ("completed", "incomplete"), 60))
+        self.assertEqual(self.run_status(rid), "incomplete")  # the 404
+        self.assertEqual(sha(os.path.join(self.out, "Big Movie (2020).mkv")),
+                         sha(os.path.join(MIRROR, "Media/Movies/Big Movie (2020).mkv")))
+
+
+class TestDaemonCrash(unittest.TestCase):
+    """Kill the daemon process hard mid-download, restart it, check the file is intact."""
+
+    def cli(self, *args, timeout=30):
+        return subprocess.run([sys.executable, os.path.join(ROOT, "batchdl.py")] + list(args),
+                              capture_output=True, text=True, timeout=timeout)
+
+    def test_kill_and_resume(self):
+        from batchdl import ipc
+        Faults.delay = 0.03
+        out = os.path.join(TMP, "crash-out")
+        urlfile = os.path.join(TMP, "urls.txt")
+        with open(urlfile, "w") as f:
+            f.write("# comment\n%sMedia/Movies/Big%%20Movie%%20(2020).mkv\nnot a url\n" % BASE)
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "batchdl.py"), "daemon",
+                                 "--quiet"])
+        try:
+            self.assertTrue(wait_for(lambda: ipc.ping() is not None, 15))
+            r = self.cli("add", urlfile, "-o", out, "-n", "crash")
+            self.assertEqual(r.returncode, 0, r.stderr)
+            part = os.path.join(out, "Big Movie (2020).mkv.part")
+            self.assertTrue(wait_for(lambda: os.path.exists(part) and os.path.getsize(part) > 4e6,
+                                     30))
+        finally:
+            proc.kill()  # no chance to checkpoint: simulates power loss / crash
+            proc.wait()
+        Faults.delay = 0
+        proc = subprocess.Popen([sys.executable, os.path.join(ROOT, "batchdl.py"), "daemon",
+                                 "--quiet"])
+        try:
+            self.assertTrue(wait_for(lambda: ipc.ping() is not None, 15))
+            self.assertTrue(wait_for(lambda: "completed" in self.cli("status", "-a").stdout, 60),
+                            self.cli("status", "-a").stdout)
+            self.assertEqual(sha(os.path.join(out, "Big Movie (2020).mkv")),
+                             sha(os.path.join(MIRROR, "Media/Movies/Big Movie (2020).mkv")))
+            self.assertTrue(any(rng and rng.startswith("bytes=") and rng != "bytes=0-0"
+                                for _, rng in Faults.requests), "download was not resumed")
+        finally:
+            try:
+                ipc.call("shutdown")
+            except Exception:
+                pass
+            proc.wait(30)
+
+
+if __name__ == "__main__":
+    unittest.main()

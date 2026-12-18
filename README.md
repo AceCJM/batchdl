@@ -1,1 +1,171 @@
 # batchdl
+
+[![Tests](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml/badge.svg)](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+
+**A background batch downloader for HTTP directory listings, with a terminal UI.**
+
+Paste a list of file and folder URLs into vim or nano. batchdl walks the folders and downloads everything in order. It runs in the background, so you can log out of SSH and check back later. Interrupted downloads resume from a checkpoint and are never left corrupted.
+
+It's written in pure Python 3 using only the standard library. Nothing to `pip install`.
+
+```
+ batchdl · Main menu                                              daemon: running
+
+                                    batchdl
+                           1 running · 31.4 MiB/s
+
+                         ▸ Files (new batch)
+                              Active runs
+                           Output directory
+                           Download config
+                               Settings
+                                 Other
+                                 Quit
+
+ j/k move  l/Enter select  q quit (downloads keep running)  ? help
+```
+
+## Features
+
+- **Edit-a-list workflow.** Opens your editor, takes one URL per line, and downloads them in that order. A folder URL downloads everything inside it, recursively and in natural order (Season 2 before Season 10).
+- **Runs in the background.** A systemd user service does the downloading. Close the UI or your SSH session, then reopen `batchdl` anytime to watch progress.
+- **Crash-safe checkpoints.** Partial data is saved to disk (fsync) before progress is recorded. After a crash, reboot or dropped connection, the download resumes with an HTTP `Range` request from the last safe byte. Files only get their final name once complete and size-checked.
+- **Edit runs live.** Add URLs, remove URLs or single files, pause or resume a file or a whole run, retry failures, and change concurrency, all while downloads continue.
+- **Polite to rate-limited mirrors.** A per-host connection cap and request rate limit, honoring `Retry-After`, and a host-wide cooldown on `429 Too Many Requests`. Network errors retry indefinitely with backoff.
+- **Several runs at once**, sharing one global download pool in turn.
+- **No double downloads.** Files that already exist with the right size are skipped. Re-adding a folder re-scans it and queues only new files.
+- **Disk-space guard.** A run pauses instead of filling the disk.
+- **Vim or arrow keys** throughout, plus a scriptable CLI (`batchdl add`, `batchdl status`, ...).
+
+Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index pages, or anything that lists entries as `<a href>` links.
+
+## Requirements
+
+- Linux with Python **3.9+** (the Debian/Ubuntu `python3` package includes everything needed)
+- `nano` or `vim` (or any editor set in Settings)
+- systemd, for the background service. Without it, batchdl starts its daemon as a normal background process.
+
+Developed and tested on Debian 13.
+
+## Install
+
+```bash
+git clone https://github.com/AceCJM/batchdl.git
+cd batchdl
+sh install.sh
+```
+
+The installer:
+
+1. copies the program to `~/.local/share/batchdl/app` and adds the `batchdl` command to `~/.local/bin`;
+2. installs, enables and starts the **systemd user service** `batchdl`;
+3. runs `sudo loginctl enable-linger $USER` (it asks once). *Linger* keeps your user services running after you log out and starts them at boot. Without it, downloads stop when your last SSH session closes.
+
+If `~/.local/bin` isn't on your `PATH`, the installer prints the line to add.
+
+**Upgrade:** `git pull && sh install.sh`. **Uninstall:** `sh install.sh --uninstall`. Settings and history are kept in `~/.config/batchdl` and `~/.local/share/batchdl`; delete those folders to remove everything.
+
+## Usage
+
+Run `batchdl`.
+
+| Menu | What it does |
+|---|---|
+| **Files (new batch)** | Opens your editor for a URL list, then lets you review it, name the run, choose the output folder, and start it now or save it as a draft. |
+| **Active runs** | Progress bar, size, speed, ETA and file counts per run, plus runs that finished in the last 24 hours. Open a run to see every file. |
+| **Output directory** | The default folder for new batches, chosen with a folder browser or by typing a path. Leave it empty to use the folder you start `batchdl` from. |
+| **Download config** | Concurrency, per-host limits, request rate, retries, bandwidth cap, timeouts, and what to do with existing files. |
+| **Settings** | Editor, User-Agent, extra headers or cookies, HTTP basic auth, disk-space margin, checkpoint interval, ASCII-only mode. |
+| **Other** | Run history, daemon status (start, restart, stop), event log, daemon log, About. |
+| **Quit** | Closes the UI. Downloads keep running. |
+
+### URL list format
+
+```
+# Lines starting with # are ignored. Downloads happen top to bottom.
+https://mirror.example.org/pub/videos/Conference-2024/
+https://mirror.example.org/pub/isos/debian-13.iso
+```
+
+- **A folder URL** (ending in `/`) saves to `<output>/Conference-2024/...`, keeping the subfolders.
+- **A file URL** saves to `<output>/debian-13.iso`.
+- **A URL without a trailing slash** is checked against the server to find out whether it's a folder or a file.
+
+### Keys
+
+| Everywhere | |
+|---|---|
+| `j` / `k`, arrows | move |
+| `l`, Enter, Right | select / open |
+| `h`, Esc, `q`, Left | back |
+| `g` / `G` | top / bottom |
+| `Ctrl-u` / `Ctrl-d` | page up / down |
+| `?` | help for the current screen |
+
+| Inside a run | |
+|---|---|
+| `a` | add URLs (to the end of the queue) |
+| `d` | remove selected URL or file. Downloaded files are never deleted. |
+| `space` | pause or unpause the selected file |
+| `p` | pause or resume the run |
+| `r` | retry failed files |
+| `c` | set this run's max concurrent downloads |
+| `x` | cancel the run |
+| `e` | rename the run |
+| `f` | hide or show finished files |
+| `L` | the run's event log |
+| Enter | collapse or expand a folder; show a file's details |
+
+### Command line
+
+```bash
+batchdl                                   # open the UI (starts the daemon if needed)
+batchdl add urls.txt -o ~/Downloads -n "My batch"   # new run from a file ('-' = stdin)
+batchdl add more.txt -r 3                 # add URLs to run #3
+batchdl add urls.txt --draft              # create without starting
+batchdl status            # active runs     (-a to include finished runs)
+batchdl pause 3 | resume 3 | cancel 3 | retry 3
+batchdl stop              # stop the daemon (under systemd: systemctl --user stop batchdl)
+```
+
+## How it stays safe
+
+| Situation | What batchdl does |
+|---|---|
+| Power cut or crash mid-file | On restart, cuts `name.part` back to the last checkpoint that was saved to disk (fsync), then resumes with `Range` and `If-Range` |
+| File changed on the server | `If-Range` fails, so the server sends the whole file and batchdl starts that file over cleanly |
+| Server ignores `Range` | Detected (200 instead of 206), and the file restarts from zero |
+| Connection drops or server down | Retries with backoff, without limit. Progress resets the backoff. |
+| `429` or `5xx` | Honors `Retry-After` and cools down the whole host. Counts toward *Max retries*. |
+| `404` or `403` | Marks the file failed. `r` retries it. |
+| Disk nearly full | Pauses the run with a message. Resume with `p` once there's space. |
+| File already on disk | Skipped if the size matches (configurable) |
+
+More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/configuration.md](docs/configuration.md).
+
+## Troubleshooting
+
+- **`batchdl: command not found`:** add `~/.local/bin` to your `PATH` (`echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.profile`), then log in again.
+- **Downloads stop when I log out:** linger isn't enabled. Run `sudo loginctl enable-linger $USER`.
+- **Lots of 429 errors:** set *Max connections per host* to 1 and *Requests per second* to 0.5. See [tuning for strict mirrors](docs/configuration.md#tuning-for-strict-mirrors).
+- **Boxes or bars look broken:** turn on *Settings → ASCII-only interface*, or use a UTF-8 locale.
+- **Daemon problems:** see `journalctl --user -u batchdl` and *Other → Daemon log file*.
+
+## Development
+
+```bash
+python3 -m unittest discover -s tests -v   # engine tests against a local fault-injecting mirror
+python3 tests/tui_smoke.py                 # drives the real UI through a pseudo-terminal
+```
+
+The engine tests run on Windows too, for development. The daemon falls back to TCP on localhost there, but the UI and service are Linux-only. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Responsible use
+
+batchdl is a general-purpose download tool. Only download content you have the right to access, and respect the mirror's terms and rate limits. The defaults are deliberately gentle.
+
+## License
+
+[GPL-3.0](LICENSE)
