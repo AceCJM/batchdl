@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>batchdl</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/runs"><img src="icon.svg" alt="" width="24" height="24"><span>batchdl</span></a>
+  <nav id="nav">
+    <a href="#/runs" data-view="runs"><span class="hide-sm">Active runs</span><span class="show-sm">Runs</span></a>
+    <a href="#/new" data-view="new">New<span class="hide-sm"> batch</span></a>
+    <a href="#/history" data-view="history">History</a>
+    <a href="#/settings" data-view="settings">Settings</a>
+    <a href="#/log" data-view="log">Log</a>
+  </nav>
+  <div class="daemon" id="daemon"><span class="dot"></span><span id="daemon-text">connecting…</span></div>
+</header>
+<main id="main" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dialog"><form method="dialog" id="dialog-form"></form></dialog>
+<noscript><p class="noscript">batchdl's web interface needs JavaScript.</p></noscript>
+</body>
+</html>

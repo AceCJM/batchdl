@@ -16,10 +16,13 @@ CONFIG_DIR = os.environ.get("BATCHDL_CONFIG_DIR") or os.path.join(_CONFIG_BASE, 
 DATA_DIR = os.environ.get("BATCHDL_DATA_DIR") or os.path.join(_DATA_BASE, "batchdl")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 DB_PATH = os.path.join(DATA_DIR, "state.db")
-SOCKET_PATH = os.path.join(DATA_DIR, "daemon.sock")
-TCP_PORT_FILE = os.path.join(DATA_DIR, "daemon.port")  # Windows: port and access token
+# The socket and pid file can live apart from the data (the container keeps them in /run,
+# off network or FUSE file systems that may not support sockets or locks).
+RUN_DIR = os.environ.get("BATCHDL_RUN_DIR") or DATA_DIR
+SOCKET_PATH = os.path.join(RUN_DIR, "daemon.sock")
+TCP_PORT_FILE = os.path.join(RUN_DIR, "daemon.port")  # Windows: port and access token
 LOG_PATH = os.path.join(DATA_DIR, "batchdl.log")
-PID_PATH = os.path.join(DATA_DIR, "daemon.pid")
+PID_PATH = os.path.join(RUN_DIR, "daemon.pid")
 
 # key -> (default, type, label, help)
 # type is one of: int, float, str, bool, choice:<a|b|c>, path, headers
@@ -49,7 +52,7 @@ SCHEMA = {
                     "Ask the server for each file's size while listing, for accurate totals, "
                     "ETA and disk-space checks. Costs one small request per file."),
     # Settings
-    "output_dir": ("", "path", "Default output directory",
+    "output_dir": (os.environ.get("BATCHDL_OUTPUT_DIR", ""), "path", "Default output directory",
                    "Empty means the directory you start batchdl from."),
     "editor": ("", "str", "Editor",
                "Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi (Notepad on Windows)."),
@@ -184,7 +187,9 @@ def display(key, value):
 def ensure_dirs():
     os.makedirs(DATA_DIR, exist_ok=True)
     os.makedirs(CONFIG_DIR, exist_ok=True)
-    try:
-        os.chmod(DATA_DIR, 0o700)
-    except OSError:
-        pass
+    os.makedirs(RUN_DIR, exist_ok=True)
+    for d in {DATA_DIR, RUN_DIR}:
+        try:
+            os.chmod(d, 0o700)
+        except OSError:
+            pass

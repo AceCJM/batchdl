@@ -1,0 +1,3 @@
+#!/bin/sh
+# `docker exec -it batchdl batchdl` opens the terminal interface as PUID:PGID.
+exec python /app/docker/entrypoint.py cli "$@"

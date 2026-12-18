@@ -478,5 +478,136 @@ class TestPortability(unittest.TestCase):
             srv.server_close()
 
 
+class TestWeb(unittest.TestCase):
+    """The web interface's HTTP API, against a real engine and the local mirror."""
+
+    def setUp(self):
+        import base64
+        from batchdl import daemon, web
+        self.saved_cfg = config.load()
+        self.db = DB(os.path.join(TMP, "w-%s.db" % self._testMethodName))
+        self.eng = Engine(self.db)
+        self.eng.start()
+        self.stop = threading.Event()
+        self.srv = web.serve("127.0.0.1:0", daemon.make_dispatch(self.eng, self.db, self.stop),
+                             password="s3cret")
+        self.url = "http://127.0.0.1:%d" % self.srv.server_address[1]
+        self.auth = "Basic " + base64.b64encode(b"any:s3cret").decode()
+        self.out = os.path.join(TMP, "web-" + self._testMethodName)
+        os.makedirs(self.out, exist_ok=True)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.eng.stop()
+        self.db.close()
+        config.save(self.saved_cfg)
+
+    def req(self, path, body=None, auth=True, headers=None):
+        import urllib.error
+        import urllib.request
+        h = {"X-Batchdl": "1"}
+        if auth:
+            h["Authorization"] = self.auth
+        h.update(headers or {})
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            h["Content-Type"] = "application/json"
+        r = urllib.request.Request(self.url + path, data=data, headers=h)
+        try:
+            with urllib.request.urlopen(r, timeout=10) as resp:
+                raw, code, ctype = resp.read(), resp.status, resp.headers.get("Content-Type", "")
+        except urllib.error.HTTPError as e:
+            raw, code, ctype = e.read(), e.code, e.headers.get("Content-Type", "")
+        return code, (json.loads(raw) if "json" in ctype else raw)
+
+    def test_password_and_cross_site_protection(self):
+        self.assertEqual(self.req("/api/health", auth=False)[0], 200)
+        self.assertEqual(self.req("/", auth=False)[0], 401)
+        self.assertEqual(self.req("/api/status", auth=False)[0], 401)
+        code, page = self.req("/")
+        self.assertEqual(code, 200)
+        self.assertIn(b"app.js", page)
+        self.assertEqual(self.req("/../web.py")[0], 404)
+        # writes need the custom header, and a matching Origin when one is sent
+        self.assertEqual(self.req("/api/cmd", {"cmd": "pause_run", "run_id": 1},
+                                  headers={"X-Batchdl": ""})[0], 403)
+        self.assertEqual(self.req("/api/cmd", {"cmd": "pause_run", "run_id": 1},
+                                  headers={"Origin": "http://evil.example"})[0], 403)
+        code, r = self.req("/api/cmd", {"cmd": "shutdown"})
+        self.assertEqual(code, 400)  # not one of the commands the page may send
+        self.assertFalse(self.stop.is_set())
+
+    def test_create_run_and_follow_it(self):
+        text = "# films\n%sMedia/Movies/Small.mkv\nnot a url\n%sMedia/TV_Shows/Show%%20Name/Season%%202/\n" % (
+            BASE, BASE)
+        code, r = self.req("/api/check_urls", {"text": text})
+        self.assertEqual((code, len(r["result"]["urls"]), r["result"]["bad"]), (200, 2, ["not a url"]))
+        self.assertEqual(self.req("/api/runs", {"text": "nothing", "output_dir": self.out})[0], 400)
+        self.assertEqual(self.req("/api/runs", {"text": text, "output_dir": "relative/dir"})[0], 400)
+        code, r = self.req("/api/runs", {"text": text, "output_dir": self.out, "name": "web run"})
+        self.assertEqual(code, 200, r)
+        rid = r["result"]["run_id"]
+        self.assertTrue(wait_for(lambda: self.req("/api/run/%d" % rid)[1]["result"]["run"]["status"]
+                                 == "completed", 60))
+        detail = self.req("/api/run/%d" % rid)[1]["result"]
+        self.assertEqual(detail["run"]["name"], "web run")
+        self.assertEqual(sha(os.path.join(self.out, "Small.mkv")),
+                         sha(os.path.join(MIRROR, "Media/Movies/Small.mkv")))
+        self.assertEqual(sha(os.path.join(self.out, "Season 2", "S02E01.mkv")),
+                         sha(os.path.join(MIRROR, "Media/TV_Shows/Show Name/Season 2/S02E01.mkv")))
+        st = self.req("/api/status?which=history")[1]["result"]
+        self.assertEqual([x["id"] for x in st["runs"]], [rid])
+        self.assertTrue(self.req("/api/events?run_id=%d" % rid)[1]["result"])
+        code, r = self.req("/api/cmd", {"cmd": "rename_run", "run_id": rid, "name": "renamed"})
+        self.assertEqual(code, 200)
+        code, r = self.req("/api/cmd", {"cmd": "delete_run", "run_id": rid})
+        self.assertEqual(code, 200)
+        code, r = self.req("/api/run/%d" % rid)
+        self.assertEqual(code, 400)
+        self.assertIn("No run", r["error"])
+
+    def test_settings(self):
+        cfg = self.req("/api/config")[1]["result"]
+        keys = [f["key"] for f in cfg["download"] + cfg["settings"]]
+        self.assertIn("max_concurrent", keys)
+        self.assertNotIn("editor", keys)  # terminal-only settings stay out
+        code, r = self.req("/api/config", {"values": {"max_concurrent": 0, "nope": 1}})
+        self.assertEqual(code, 400)
+        self.assertEqual(set(r["errors"]), {"max_concurrent", "nope"})
+        code, r = self.req("/api/config", {"values": {
+            "max_concurrent": "4", "headers": "Cookie: a=b\n\nX-Test: 1",
+            "auth_pass": {"value": "hunter2"}, "output_dir": self.out}})
+        self.assertEqual(code, 200, r)
+        saved = config.load()
+        self.assertEqual((saved["max_concurrent"], saved["headers"], saved["auth_pass"]),
+                         (4, ["Cookie: a=b", "X-Test: 1"], "hunter2"))
+        self.assertEqual(self.eng.cfg["max_concurrent"], 4)  # daemon reloaded
+        secret = [f for f in self.req("/api/config")[1]["result"]["settings"]
+                  if f["key"] == "auth_pass"][0]
+        self.assertEqual((secret["value"], secret["set"]), ("", True))  # never sent back
+        self.req("/api/config", {"values": {"auth_pass": {"clear": True}}})
+        self.assertEqual(config.load()["auth_pass"], "")
+
+    def test_folder_browser(self):
+        os.makedirs(os.path.join(self.out, "b dir"), exist_ok=True)
+        r = self.req("/api/browse?path=" + urllib.parse.quote(self.out))[1]["result"]
+        self.assertEqual((r["path"], r["dirs"], r["writable"]), (self.out, ["b dir"], True))
+        code, r = self.req("/api/mkdir", {"path": self.out, "name": "new one"})
+        self.assertEqual(code, 200)
+        self.assertTrue(os.path.isdir(os.path.join(self.out, "new one")))
+        self.assertEqual(self.req("/api/mkdir", {"path": self.out, "name": "../x"})[0], 400)
+        self.assertEqual(self.req("/api/browse?path=relative")[0], 400)
+
+    def test_listen_spec(self):
+        from batchdl.web import parse_listen
+        self.assertEqual(parse_listen("8977"), ("0.0.0.0", 8977))
+        self.assertEqual(parse_listen("127.0.0.1:80"), ("127.0.0.1", 80))
+        self.assertEqual(parse_listen("[::]:8977"), ("::", 8977))
+        with self.assertRaises(ValueError):
+            parse_listen("70000")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,9 +23,13 @@ The unit tests start a local HTTP mirror that supports `Range` and can inject fa
 
 The UI smoke test sends keystrokes and checks for expected text. If you change menu order or labels, update the key sequences in both smoke tests.
 
+The web API has tests in `TestWeb` (auth, cross-site protection, creating and following a run, settings, the folder browser). For changes to `batchdl/webui/`, run a daemon with `python3 batchdl.py daemon --web 127.0.0.1:8977` and check the page in a browser, including a narrow (phone) window. The page loads no outside resources and has no build step; keep it that way, and keep scripts and styles in their files (the Content-Security-Policy blocks inline ones).
+
+The Docker image is built and tested in CI (`.github/workflows/docker.yml`). To try it locally: `docker build -t batchdl . && docker run --rm -p 8977:8977 batchdl`.
+
 ## Adding a setting
 
-1. Add it to `SCHEMA` in `batchdl/config.py` (default, type, label, help) and to `DOWNLOAD_KEYS` or `SETTINGS_KEYS`. The UI form picks it up automatically.
+1. Add it to `SCHEMA` in `batchdl/config.py` (default, type, label, help) and to `DOWNLOAD_KEYS` or `SETTINGS_KEYS`. The terminal UI picks it up automatically, and so does the web page for download settings; add other settings to `WEB_SETTINGS_KEYS` in `batchdl/web.py` if they make sense in a browser.
 2. Read it from `self.cfg` in the engine. It's reloaded live on `reload_config`.
 3. Regenerate the table in `docs/configuration.md`.
 

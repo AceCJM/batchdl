@@ -50,16 +50,8 @@ def _single_instance():
     return fh
 
 
-def run(foreground=True):
-    _setup_logging(foreground)
-    lock = _single_instance()
-    if lock is None:
-        print("batchdl daemon is already running", file=sys.stderr)
-        return 1
-    db = DB(config.DB_PATH)
-    engine = Engine(db)
-    stop = threading.Event()
-
+def make_dispatch(engine, db, stop):
+    """The command handler shared by the local socket and the web interface."""
     def dispatch(req):
         cmd = req.get("cmd")
         a = req
@@ -104,9 +96,30 @@ def run(foreground=True):
             return True
         raise ValueError("unknown command %r" % cmd)
 
+    return dispatch
+
+
+def run(foreground=True, web=None):
+    _setup_logging(foreground)
+    lock = _single_instance()
+    if lock is None:
+        print("batchdl daemon is already running", file=sys.stderr)
+        return 1
+    db = DB(config.DB_PATH)
+    engine = Engine(db)
+    stop = threading.Event()
+    dispatch = make_dispatch(engine, db, stop)
     engine.start()
     srv = ipc.serve(dispatch)
     log.info("daemon started (pid %d, version %s)", os.getpid(), config.VERSION)
+    web = web or os.environ.get("BATCHDL_WEB")
+    websrv = None
+    if web:
+        from . import web as webmod
+        try:
+            websrv = webmod.serve(web, dispatch)
+        except (OSError, ValueError) as e:
+            log.error("web interface not started (%s): %s", web, e)
 
     def on_signal(signum, frame):
         stop.set()
@@ -126,6 +139,9 @@ def run(foreground=True):
         awake.update(False)
         log.info("daemon stopping: checkpointing active downloads")
         ipc.shutdown(srv)
+        if websrv:
+            websrv.shutdown()
+            websrv.server_close()
         engine.stop()
         db.close()
         log.info("daemon stopped")

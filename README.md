@@ -3,13 +3,13 @@
 [![Tests](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml/badge.svg)](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
-![Linux | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
+![Linux | Windows | Docker](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20Docker-lightgrey)
 
-**A background batch downloader for HTTP directory listings, with a terminal UI.**
+**A background batch downloader for HTTP directory listings, with a terminal UI and a web interface.**
 
 Paste a list of file and folder URLs into your editor (nano, vim, Notepad...). batchdl walks the folders and downloads everything in order. It runs in the background, so you can log out of SSH or close the window and check back later. Interrupted downloads resume from a checkpoint and are never left corrupted.
 
-It runs on **Linux** and **Windows**, and is written in pure Python 3 using only the standard library. Nothing to `pip install`.
+It runs on **Linux** and **Windows**, and as a **Docker container or Unraid app** with a web interface. It is written in pure Python 3 using only the standard library. Nothing to `pip install`.
 
 <p align="center">
   <img src="docs/screenshots/detail.svg" alt="batchdl run view: a folder of films downloading, with per-file progress bars, sizes and speeds" width="868">
@@ -26,6 +26,7 @@ It runs on **Linux** and **Windows**, and is written in pure Python 3 using only
 - **No double downloads.** Files that already exist with the right size are skipped. Re-adding a folder re-scans it and queues only new files.
 - **Disk-space guard.** A run pauses instead of filling the disk.
 - **Vim or arrow keys** throughout, plus a scriptable CLI (`batchdl add`, `batchdl status`, ...).
+- **Optional web interface** for the same daemon: start batches, watch progress and change settings from a browser or phone. Built in, so still no dependencies.
 
 Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index pages, or anything that lists entries as `<a href>` links.
 
@@ -41,7 +42,10 @@ Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index p
 - Python **3.9+** from [python.org](https://www.python.org/downloads/) or `winget install Python.Python.3.13`. No extra packages: batchdl draws its interface with the Windows console API itself.
 - Windows Terminal is recommended; the classic console works too. Notepad is used for URL lists unless you pick another editor.
 
-Developed on Debian 13 and Windows 11. CI tests Python 3.11-3.14 on Linux and Windows.
+**Docker / Unraid**
+- Any amd64 or arm64 Docker host. The image is `ghcr.io/acecjm/batchdl`.
+
+Developed on Debian 13 and Windows 11. CI tests Python 3.11-3.14 on Linux and Windows, and builds and tests the Docker image.
 
 ## Install
 
@@ -83,6 +87,62 @@ Downloads keep going when you close the terminal window, and the PC is kept awak
 **Upgrade:** `git pull`, then run the installer again. **Uninstall:** `powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall`. Settings and history are kept in `%APPDATA%\batchdl` and `%LOCALAPPDATA%\batchdl`; delete those folders to remove everything. Options: `-InstallDir <folder>`, `-NoPath`, `-NoStartup`.
 
 File names that Windows doesn't allow are adjusted when saving: `: * ? " < > |` become `_`, trailing dots and spaces are dropped, and device names such as `CON` or `NUL` get a `_` in front.
+
+### Unraid
+
+batchdl isn't in Community Applications yet, so add its template by hand once:
+
+1. In the Unraid terminal, download the template into your user templates:
+   ```bash
+   wget -O /boot/config/plugins/dockerMan/templates-user/my-batchdl.xml \
+     https://raw.githubusercontent.com/AceCJM/batchdl/main/unraid/batchdl.xml
+   ```
+2. Go to **Docker → Add Container**, and pick **batchdl** from the *Template* list.
+3. Check the paths, set a **WebUI password**, and click **Apply**.
+4. Open the web interface from the container's icon menu (**WebUI**), or go to `http://<your-server>:8977`.
+
+| Setting | Default | |
+|---|---|---|
+| Downloads | `/mnt/user/downloads/batchdl` | Mounted at `/downloads`. New batches are saved here unless you pick a folder inside it. |
+| Appdata | `/mnt/cache/appdata/batchdl` | Settings, the database and the log. Keep it on a cache or pool drive rather than `/mnt/user`, which is safer for SQLite. |
+| WebUI port | `8977` | |
+| WebUI password | (empty) | Any user name works. Leave it empty only on a network you trust. |
+| PUID / PGID / UMASK | `99` / `100` / `000` | Downloaded files belong to `nobody:users`, like other Unraid apps. |
+
+Updates arrive like any other container (**Check for Updates**). Downloads in progress resume from their checkpoints after an update or a server restart. The terminal interface is still there: `docker exec -it batchdl batchdl`.
+
+### Docker
+
+```bash
+docker run -d --name batchdl --restart unless-stopped --stop-timeout 30 \
+  -p 8977:8977 \
+  -e BATCHDL_WEB_PASSWORD=change-me \
+  -e PUID=$(id -u) -e PGID=$(id -g) \
+  -v ~/.config/batchdl-docker:/config \
+  -v ~/Downloads:/downloads \
+  ghcr.io/acecjm/batchdl:latest
+```
+
+Or with Compose:
+
+```yaml
+services:
+  batchdl:
+    image: ghcr.io/acecjm/batchdl:latest
+    container_name: batchdl
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports: ["8977:8977"]
+    environment:
+      BATCHDL_WEB_PASSWORD: change-me
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - ./config:/config
+      - ./downloads:/downloads
+```
+
+Tags: `latest` (newest release), version tags such as `1.2.0` and `1.2`, and `edge` (the main branch). CLI commands work through `docker exec`, e.g. `docker exec batchdl batchdl status`.
 
 ## Usage
 
@@ -160,6 +220,29 @@ https://mirror.example.org/pub/isos/debian-13.iso
   <img src="docs/screenshots/themes.svg" alt="The run view in each of the eight color themes" width="868">
 </p>
 
+### Web interface
+
+The Docker image always runs it. On Linux or Windows, add `--web` to the daemon:
+
+```bash
+batchdl daemon --web 127.0.0.1:8977        # this machine only
+BATCHDL_WEB_PASSWORD=change-me batchdl daemon --web 8977   # every interface, with a password
+```
+
+Under the systemd service, add it with `systemctl --user edit batchdl`:
+
+```ini
+[Service]
+Environment=BATCHDL_WEB=8977
+Environment=BATCHDL_WEB_PASSWORD=change-me
+```
+
+then `systemctl --user restart batchdl`. The terminal UI and the web page can be used at the same time; they show the same runs.
+
+The page has the same features as the terminal UI: new batches (paste URLs or load a text file, with a live check of what's valid), active runs with per-file progress, pause, resume, add or remove URLs and files, retry, per-run concurrency, history, settings, the event log and the daemon log. It works on phones too.
+
+**Security:** the web interface can start downloads into any folder the daemon can write to. Without `BATCHDL_WEB_PASSWORD`, anyone who can reach the port can use it, so only leave the password off when it listens on `127.0.0.1` or a network you trust. It uses HTTP Basic auth, so put it behind an HTTPS reverse proxy before exposing it to the internet. Set `BATCHDL_BROWSE_ROOT` to limit the folder browser to one folder.
+
 ### Command line
 
 ```bash
@@ -195,6 +278,8 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Boxes or bars look broken:** turn on *Settings → ASCII-only interface*, or use a UTF-8 locale.
 - **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
 - **Daemon problems:** see `journalctl --user -u batchdl` (Linux) and *Other → Daemon log file*.
+- **Docker/Unraid: "not writable" or permission errors:** the container writes as `PUID:PGID`. Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
+- **Web page: "web interface not started":** the port is taken. Pick another with `--web` or `BATCHDL_WEB`; the daemon keeps running without it.
 - **Windows: `batchdl` is not recognized:** open a new terminal window after installing, so it picks up the new `PATH`. Or run `%LOCALAPPDATA%\Programs\batchdl\batchdl.cmd`.
 - **Windows: "running scripts is disabled on this system":** start the installer with `powershell -ExecutionPolicy Bypass -File install.ps1` as shown above; this doesn't change any setting.
 - **Windows: a download fails with "path not found" for very deep folders:** Windows limits paths to 260 characters unless long paths are turned on. Pick a shorter output folder, or [enable long paths](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation#enable-long-paths-in-windows-10-version-1607-and-later).

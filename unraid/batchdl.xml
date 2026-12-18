@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>batchdl</Name>
+  <Repository>ghcr.io/acecjm/batchdl:latest</Repository>
+  <Registry>https://github.com/AceCJM/batchdl/pkgs/container/batchdl</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/AceCJM/batchdl/issues</Support>
+  <Project>https://github.com/AceCJM/batchdl</Project>
+  <Overview>Background batch downloader for HTTP directory listings (Apache, nginx, Caddy style mirrors). Paste file and folder URLs into the web interface; batchdl walks the folders, downloads every file in order with resume and checkpoints, keeps going through restarts, and limits connections per server so mirrors that answer "429 Too Many Requests" stay happy.&#xD;
+&#xD;
+Set a WebUI password if the port can be reached by anyone other than you. The terminal interface is also available: docker exec -it batchdl batchdl</Overview>
+  <Category>Downloaders: Tools:</Category>
+  <WebUI>http://[IP]:[PORT:8977]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/AceCJM/batchdl/main/unraid/batchdl.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/AceCJM/batchdl/main/unraid/icon.png</Icon>
+  <ExtraParams>--stop-timeout 30</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <Requires/>
+  <Config Name="WebUI port" Target="8977" Default="8977" Mode="tcp" Description="Port of the web interface." Type="Port" Display="always" Required="true" Mask="false">8977</Config>
+  <Config Name="Downloads" Target="/downloads" Default="/mnt/user/downloads/batchdl" Mode="rw" Description="Where downloads are saved. New batches go here unless you pick another folder inside it." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/downloads/batchdl</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/cache/appdata/batchdl" Mode="rw" Description="Settings, the download database and the log. Keep this on a cache or pool drive (/mnt/cache/...), not /mnt/user, so the SQLite database stays reliable." Type="Path" Display="advanced" Required="true" Mask="false">/mnt/cache/appdata/batchdl</Config>
+  <Config Name="WebUI password" Target="BATCHDL_WEB_PASSWORD" Default="" Mode="" Description="Password for the web interface (any user name). Leave empty for no password, only on a network you trust." Type="Variable" Display="always" Required="false" Mask="true"/>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="User ID that owns downloaded files (99 is nobody)." Type="Variable" Display="advanced" Required="true" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Group ID that owns downloaded files (100 is users)." Type="Variable" Display="advanced" Required="true" Mask="false">100</Config>
+  <Config Name="UMASK" Target="UMASK" Default="000" Mode="" Description="Permission mask for new files and folders." Type="Variable" Display="advanced" Required="true" Mask="false">000</Config>
+</Container>

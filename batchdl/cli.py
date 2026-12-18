@@ -71,7 +71,7 @@ def cmd_simple(name):
 
 def cmd_daemon(args):
     from .daemon import run
-    sys.exit(run(foreground=not args.quiet))
+    sys.exit(run(foreground=not args.quiet, web=args.web))
 
 
 def cmd_stop(args):
@@ -96,6 +96,9 @@ def main(argv=None):
     sub.add_parser("tui", help="open the interface (default)").set_defaults(func=cmd_tui)
     d = sub.add_parser("daemon", help="run the background engine")
     d.add_argument("--quiet", action="store_true", help="log only to the log file")
+    d.add_argument("--web", metavar="[HOST:]PORT",
+                   help="also serve the web interface, e.g. 8977 or 127.0.0.1:8977 "
+                        "(or set BATCHDL_WEB; BATCHDL_WEB_PASSWORD sets a password)")
     d.set_defaults(func=cmd_daemon)
     s = sub.add_parser("status", help="print progress of runs")
     s.add_argument("-a", "--all", action="store_true", help="include finished runs")

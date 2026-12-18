@@ -61,4 +61,25 @@ batchdl already honours `Retry-After` and pauses the whole host during a 429 coo
 
 On Windows the same files live in `%APPDATA%\batchdl` (settings) and `%LOCALAPPDATA%\batchdl` (state, log, and `daemon.port`, which holds the port and access token instead of a socket). The program is installed in `%LOCALAPPDATA%\Programs\batchdl`, with a `batchdl.lnk` shortcut in your Startup folder.
 
-The environment variables `BATCHDL_CONFIG_DIR` and `BATCHDL_DATA_DIR` override the two directories (the tests use this).
+In the Docker image, everything (settings, state, log) is in `/config`, and the socket is in `/run/batchdl`.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `BATCHDL_CONFIG_DIR` | Folder for `config.json` (the tests use this) |
+| `BATCHDL_DATA_DIR` | Folder for the database and log |
+| `BATCHDL_RUN_DIR` | Folder for the socket and pid file. Defaults to `BATCHDL_DATA_DIR`. |
+| `BATCHDL_OUTPUT_DIR` | Default output folder when the settings don't name one |
+| `BATCHDL_WEB` | Start the web interface: `PORT`, `HOST:PORT` or `[IPv6]:PORT`. Same as `batchdl daemon --web`. |
+| `BATCHDL_WEB_PASSWORD` | Password for the web interface (HTTP Basic auth, any user name). No password if unset. |
+| `BATCHDL_BROWSE_ROOT` | Limit the web folder browser and new batches to this folder and below |
+
+Docker image only:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `PUID`, `PGID` | `99`, `100` | User and group the daemon runs as; downloads belong to them. `PUID=0` runs as root. |
+| `UMASK` | `000` | Permission mask for new files and folders |
+
+The web interface edits the settings above except *Editor*, *Color theme*, *ASCII-only interface* and *Keep the PC awake*, which only affect the terminal or Windows.

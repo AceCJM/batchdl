@@ -10,7 +10,17 @@ batchdl has two halves that talk over a local connection (a Unix socket on Linux
                                                                         └─ SQLite state.db (WAL)
 ```
 
-The **daemon** owns all state and does all network I/O. It runs as the systemd user service `batchdl` on Linux, and as a windowless `pythonw` process started at sign-in on Windows. The **UI** is a thin client: it polls the daemon about once a second and sends commands. Closing it changes nothing.
+The **daemon** owns all state and does all network I/O. It runs as the systemd user service `batchdl` on Linux, as a windowless `pythonw` process started at sign-in on Windows, and as the main process of the Docker image. The **UI** is a thin client: it polls the daemon about once a second and sends commands. Closing it changes nothing.
+
+The optional **web interface** is a second thin client that lives inside the daemon process:
+
+```
+ browser ──HTTP (Basic auth)──▶ web.py (ThreadingHTTPServer, in the daemon)
+   webui/index.html, app.js        ├─ /api/... ─▶ the same dispatch() the IPC socket uses
+                                    └─ static files from batchdl/webui/
+```
+
+It calls the daemon's command handler directly rather than going through the socket, so both clients see exactly the same commands and state.
 
 ## Modules
 
@@ -28,6 +38,9 @@ The **daemon** owns all state and does all network I/O. It runs as the systemd u
 | `batchdl/daemon.py` | Daemon main loop, signal handling (SIGTERM checkpoints and exits, SIGHUP reloads config), single-instance lock (`flock`, or `msvcrt.locking` on Windows), keeping Windows awake while downloading, starting it from the UI (detached, and out of the terminal's job object on Windows). |
 | `batchdl/editor.py` | Opens `$EDITOR`/nano/vim (Notepad on Windows) on a temp file and parses the URL list. Waits for GUI editors that return at once. |
 | `batchdl/tui.py` | curses UI: screen stack, menus, lists, prompts, folder browser. |
+| `batchdl/web.py` | Optional web interface, started by `daemon --web` or `BATCHDL_WEB`. A JSON API over `http.server` that calls the daemon's `dispatch` for run commands, plus settings, folder browsing and log endpoints. HTTP Basic auth when `BATCHDL_WEB_PASSWORD` is set; writes need an `X-Batchdl` header and a same-origin `Origin`, which blocks cross-site requests; a strict Content-Security-Policy. Only a list of run commands is reachable (not `shutdown` or `reload_config`). |
+| `batchdl/webui/` | The page: `index.html`, `app.js` (no framework or build step; a hash router and a one-second poller), `style.css` (light and dark), `icon.svg`. |
+| `docker/entrypoint.py` | Container start-up: as root, gives `/config` to `PUID:PGID`, drops privileges, applies `UMASK`, then execs the daemon. `docker/batchdl` runs CLI commands the same way for `docker exec`. |
 | `batchdl/wincurses.py` | Windows only: the part of the curses API the UI uses, built on the console API (input) and VT escape sequences (output), since Python for Windows has no curses. Redraws only the rows that changed. |
 
 ## Data model
