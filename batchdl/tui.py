@@ -4,6 +4,7 @@ import locale
 import os
 import sys
 import time
+from urllib.parse import unquote
 
 from . import config, ipc
 from .editor import edit_urls
@@ -37,6 +38,18 @@ def fmt_eta(s):
     if h:
         return "%dh%02dm" % (h, m)
     return "%dm%02ds" % (m, sec)
+
+
+def fit_hints(text, width):
+    """Shorten a key-hint footer ('a add  d remove  ? help') to fit, dropping hints from
+    the end but keeping the last one (help)."""
+    if len(text) <= width:
+        return text
+    items = text.split("  ")
+    last, items = items[-1], items[:-1]
+    while items and len("  ".join(items + [last])) > width:
+        items.pop()
+    return "  ".join(items + [last])
 
 
 def fmt_speed(b):
@@ -226,7 +239,7 @@ class App:
             self.fill(h - 1, 0, w, self.c["sel"])
             self.put(h - 1, 1, self.toast, self.c["sel"])
         else:
-            self.put(h - 1, 1, footer, self.c["dim"])
+            self.put(h - 1, 1, fit_hints(footer, w - 2), self.c["dim"])
         self.scr.refresh()
 
     def loop(self):
@@ -704,8 +717,22 @@ class RunsScreen(ListScreen):
                     "or press n." if self.which == "active" else "No finished runs yet.",
                     app.c["dim"])
             return
-        app.put(2, 2, "%-4s %-24s %-10s %-22s %6s %-19s %-11s %-7s %s" % (
-            "#", "Name", "Status", "Progress", "", "Size", "Speed", "ETA", "Files"), app.c["accent"])
+        # Fit the columns to the terminal: shrink the bar, then drop Size, then narrow Name.
+        avail = w - 3
+        name_w, show_size = 24, True
+        bar_w = avail - 96          # 96 = every other column at full width, with spaces
+        if bar_w < 12:
+            show_size = False
+            bar_w = avail - 76
+            if bar_w < 8:
+                name_w = max(12, name_w - (8 - bar_w))
+                bar_w = max(6, avail - 76 + (24 - name_w))
+        bar_w = min(bar_w, 22)
+        size_col = " %-19s" if show_size else "%s"
+        fmt = "%-4s %-" + str(name_w) + "s %-10s %s %6s" + size_col + " %-11s %-7s %s"
+        app.put(2, 2, fmt % ("#", "Name", "Status", "Progress".ljust(bar_w), "",
+                             "Size" if show_size else "", "Speed", "ETA", "Files"),
+                app.c["accent"], w - 3)
 
         def render(y, idx, row, on, w):
             r = row[1]
@@ -725,9 +752,10 @@ class RunsScreen(ListScreen):
                 extra.append("LOW DISK")
             if r["status"] == "paused" and r.get("note") and r["note"] != "Paused by user":
                 extra.append(r["note"])
-            line = "%-4d %-24s %-10s %s %6s %-19s %-11s %-7s %s %s" % (
-                r["id"], r["name"][:24], r["status"], app.bar(frac, 22), pct, size[:19],
-                fmt_speed(r["speed"])[:11], fmt_eta(r["eta"]), files, "  ".join(extra))
+            line = (fmt + " %s") % (
+                r["id"], r["name"][:name_w], r["status"], app.bar(frac, bar_w), pct,
+                size[:19] if show_size else "", fmt_speed(r["speed"])[:11],
+                fmt_eta(r["eta"]), files, "  ".join(extra))
             attr = app.c["sel"] if on else app.c.get(STATUS_ATTR.get(r["status"], "dim"), 0)
             if on:
                 app.fill(y, 1, w - 1, attr)
@@ -867,11 +895,13 @@ class RunDetail(ListScreen):
         app.put(2, 4 + len(r["name"]), r["status"].upper(),
                 app.c.get(STATUS_ATTR.get(r["status"], "dim"), 0) | curses.A_BOLD)
         app.put(3, 2, "Output: %s" % r["output_dir"], app.c["dim"])
-        app.put(4, 2, "%s %5.1f%%  %s / %s%s   %s   ETA %s   files %d/%d   concurrency %s" % (
-            app.bar(frac, 30), 100 * frac, human(r["bytes_done"]), human(r["bytes_total"]),
+        stats = "%5.1f%%  %s / %s%s   %s   ETA %s   files %d/%d   concurrency %s" % (
+            100 * frac, human(r["bytes_done"]), human(r["bytes_total"]),
             " (+%d unknown)" % r["sizes_unknown"] if r["sizes_unknown"] else "",
             fmt_speed(r["speed"]), fmt_eta(r["eta"]), r["files_done"], r["files_total"],
-            r["concurrency"] or "auto"))
+            r["concurrency"] or "auto")
+        bar_w = max(10, min(30, w - 5 - len(stats)))
+        app.put(4, 2, "%s %s" % (app.bar(frac, bar_w), stats), 0, w - 3)
         notes = []
         if r["files_failed"]:
             notes.append(("%d failed (r to retry)" % r["files_failed"], "bad"))
@@ -896,7 +926,7 @@ class RunDetail(ListScreen):
                 state = {"pending": "waiting to list", "listing": "listing...",
                          "listed": "%d/%d files" % (done, len(fl)), "error": "ERROR"}.get(
                     s["status"], s["status"])
-                text = "%s [%s] %s  (%s)" % (icon, s["kind"], s["url"], state)
+                text = "%s [%s] %s  (%s)" % (icon, s["kind"], unquote(s["url"]), state)
                 if s.get("error"):
                     text += "  " + s["error"]
                 attr = app.c["sel"] if on else (app.c["bad"] if s["status"] == "error"

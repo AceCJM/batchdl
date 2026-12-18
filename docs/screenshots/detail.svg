@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="400" viewBox="0 0 868 400">
+<style>text{font-family:ui-monospace,"SFMono-Regular","Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;font-size:14px;white-space:pre}.b{font-weight:700}</style>
+<rect width="868" height="400" rx="10" fill="#16181d"/>
+<rect width="868" height="30" rx="10" fill="#22252c"/><rect y="18" width="868" height="12" fill="#22252c"/>
+<circle cx="20" cy="15" r="6" fill="#f0606a"/><circle cx="40" cy="15" r="6" fill="#f5c76a"/><circle cx="60" cy="15" r="6" fill="#7bd88f"/>
+<text x="434" y="20" fill="#9ca3af" text-anchor="middle" style="font-size:13px">batchdl</text>
+<rect x="14.0" y="44.0" width="823.5" height="18.3" fill="#4fd1d9"/>
+<text x="30.8" y="57.3" fill="#16181d" class="b" textLength="310.8" lengthAdjust="spacingAndGlyphs">batchdl · Run #3: Blender open movies</text>
+<text x="711.2" y="57.3" fill="#16181d" textLength="126.0" lengthAdjust="spacingAndGlyphs">daemon: running</text>
+<text x="30.8" y="93.3" fill="#4fd1d9" class="b" textLength="159.6" lengthAdjust="spacingAndGlyphs">Blender open movies</text>
+<text x="207.2" y="93.3" fill="#7bd88f" class="b" textLength="58.8" lengthAdjust="spacingAndGlyphs">RUNNING</text>
+<text x="30.8" y="111.3" fill="#e4e4e7" textLength="151.2" lengthAdjust="spacingAndGlyphs">Output: /srv/media</text>
+<rect x="30.8" y="116.0" width="67.5" height="18.3" fill="#d4d4d8"/>
+<rect x="98.0" y="116.0" width="59.1" height="18.3" fill="#4b4d51"/>
+<text x="173.6" y="129.3" fill="#d4d4d8" textLength="663.6" lengthAdjust="spacingAndGlyphs">52.3%  2.4 GiB / 4.5 GiB   8.7 MiB/s   ETA 4m12s   files 5/8   concurrency auto</text>
+<rect x="22.4" y="170.0" width="689.1" height="18.3" fill="#4fd1d9"/>
+<text x="30.8" y="183.3" fill="#16181d" class="b" textLength="680.4" lengthAdjust="spacingAndGlyphs">▾ [folder] http://mirror.example.org/pub/movies/Blender Open Movies/  (5/8 files)</text>
+<text x="56.0" y="201.3" fill="#7bd88f" textLength="672.0" lengthAdjust="spacingAndGlyphs">✓ ... Bunny (2008)/Big Buck Bunny (2008) 1080p.mkv done                412.0 MiB</text>
+<text x="56.0" y="219.3" fill="#7bd88f" textLength="672.0" lengthAdjust="spacingAndGlyphs">✓ ...uck Bunny (2008)/Big Buck Bunny (2008).en.srt done                 25.6 KiB</text>
+<text x="56.0" y="237.3" fill="#7bd88f" textLength="672.0" lengthAdjust="spacingAndGlyphs">✓ ...mat (2015)/Cosmos Laundromat (2015) 1080p.mkv done                538.0 MiB</text>
+<text x="56.0" y="255.3" fill="#7bd88f" textLength="672.0" lengthAdjust="spacingAndGlyphs">✓ ...Dream (2006)/Elephants Dream (2006) 1080p.mkv done                655.0 MiB</text>
+<rect x="484.4" y="260.0" width="42.3" height="18.3" fill="#4fd1d9"/>
+<rect x="526.4" y="260.0" width="59.1" height="18.3" fill="#264c52"/>
+<text x="56.0" y="273.3" fill="#4fd1d9" textLength="772.8" lengthAdjust="spacingAndGlyphs">↓ ... Movies/Sintel (2010)/Sintel (2010) 1080p.mkv               43.6%   1.2 GiB   2.9 MiB/s</text>
+<text x="56.0" y="291.3" fill="#7bd88f" textLength="672.0" lengthAdjust="spacingAndGlyphs">✓ ...pen Movies/Sintel (2010)/Sintel (2010).en.srt done                 34.1 KiB</text>
+<rect x="484.4" y="296.0" width="59.1" height="18.3" fill="#4fd1d9"/>
+<rect x="543.2" y="296.0" width="42.3" height="18.3" fill="#264c52"/>
+<text x="56.0" y="309.3" fill="#4fd1d9" textLength="772.8" lengthAdjust="spacingAndGlyphs">↓ ... Movies/Spring (2019)/Spring (2019) 1080p.mkv               61.7% 431.0 MiB   2.9 MiB/s</text>
+<rect x="484.4" y="314.0" width="101.1" height="18.3" fill="#264c52"/>
+<text x="56.0" y="327.3" fill="#4fd1d9" textLength="772.8" lengthAdjust="spacingAndGlyphs">↓ ... Steel (2012)/Tears of Steel (2012) 1080p.mkv                2.1%   1.4 GiB   2.9 MiB/s</text>
+<text x="22.4" y="381.3" fill="#e4e4e7" textLength="781.2" lengthAdjust="spacingAndGlyphs">a add URLs  d remove  space pause file  p pause run  r retry  c concurrency  x cancel  ? help</text>
+</svg>

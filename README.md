@@ -10,22 +10,9 @@ Paste a list of file and folder URLs into vim or nano. batchdl walks the folders
 
 It's written in pure Python 3 using only the standard library. Nothing to `pip install`.
 
-```
- batchdl · Main menu                                              daemon: running
-
-                                    batchdl
-                           1 running · 31.4 MiB/s
-
-                         ▸ Files (new batch)
-                              Active runs
-                           Output directory
-                           Download config
-                               Settings
-                                 Other
-                                 Quit
-
- j/k move  l/Enter select  q quit (downloads keep running)  ? help
-```
+<p align="center">
+  <img src="docs/screenshots/detail.svg" alt="batchdl run view: a folder of films downloading, with per-file progress bars, sizes and speeds" width="868">
+</p>
 
 ## Features
 
@@ -71,6 +58,10 @@ If `~/.local/bin` isn't on your `PATH`, the installer prints the line to add.
 
 Run `batchdl`.
 
+<p align="center">
+  <img src="docs/screenshots/menu.svg" alt="batchdl main menu: Files (new batch), Active runs, Output directory, Download config, Settings, Other, Quit" width="868">
+</p>
+
 | Menu | What it does |
 |---|---|
 | **Files (new batch)** | Opens your editor for a URL list, then lets you review it, name the run, choose the output folder, and start it now or save it as a draft. |
@@ -80,6 +71,12 @@ Run `batchdl`.
 | **Settings** | Editor, User-Agent, extra headers or cookies, HTTP basic auth, disk-space margin, checkpoint interval, ASCII-only mode. |
 | **Other** | Run history, daemon status (start, restart, stop), event log, daemon log, About. |
 | **Quit** | Closes the UI. Downloads keep running. |
+
+**Active runs** shows every run at a glance. Open one to see, and change, each file in it (the screenshot at the top).
+
+<p align="center">
+  <img src="docs/screenshots/runs.svg" alt="batchdl active runs list: two completed runs and one running at 8.7 MiB/s" width="868">
+</p>
 
 ### URL list format
 

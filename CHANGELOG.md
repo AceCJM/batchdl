@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+- Active runs and the run view no longer cut off columns on terminals narrower than about 120 columns. The bar shrinks first, then the Size column is dropped, then the Name column narrows.
+- Key hints at the bottom of the screen are trimmed to fit, always keeping `? help`.
+- Folder URLs in the run view are shown with percent-escapes decoded (`Open Movies/`, not `Open%20Movies/`).
+
+### Added
+- README screenshots of the main menu, active runs and run view.
+
 ## [1.0.0] - 2026-12-17
 
 First release.
