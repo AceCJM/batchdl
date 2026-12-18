@@ -43,7 +43,7 @@ Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index p
 
 ## Requirements
 
-- Linux with Python **3.9+** (the Debian/Ubuntu `python3` package includes everything needed)
+- Linux with Python **3.9+** (the Debian/Ubuntu `python3` package includes everything needed; CI tests 3.11-3.14)
 - `nano` or `vim` (or any editor set in Settings)
 - systemd, for the background service. Without it, batchdl starts its daemon as a normal background process.
 

@@ -5,7 +5,7 @@ Bug reports, ideas and pull requests are welcome.
 ## Ground rules
 
 - **Standard library only.** batchdl must run on a stock Debian/Ubuntu `python3` with nothing to `pip install`.
-- **Python 3.9+.** CI tests 3.9 through 3.13.
+- **Python 3.9+.** Do not use newer syntax without a good reason. CI tests 3.11 through 3.14 (GitHub no longer provides older versions).
 - **Crash safety comes first.** Any change to `downloader.py` or `engine.py` must keep the rule that the recorded `bytes_done` never exceeds what has been saved to disk (fsync). See [docs/architecture.md](docs/architecture.md#crash-safety).
 - **Be gentle to mirrors.** Defaults should stay conservative.
 
