@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-18
+
 ### Added
 - **Color themes:** *Settings → Color theme* offers cyan (default), blue, green, magenta, yellow, high-contrast, light (for light terminal backgrounds) and mono. A new theme applies immediately.
 - `g` / `G` jump to the first or last option in choice dialogs.
