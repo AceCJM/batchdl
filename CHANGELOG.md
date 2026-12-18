@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-18
+
 ### Added
 - **Windows support.** batchdl now runs on Windows 10 (1809+) and 11 with Python 3.9+ and still needs no extra packages:
   - `install.ps1` installs it for the current user (no administrator rights), adds `batchdl` to the `PATH`, and starts the downloader at sign-in with a Startup-folder shortcut.
