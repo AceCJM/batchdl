@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-17
+
 ### Fixed
 - Active runs and the run view no longer cut off columns on terminals narrower than about 120 columns. The bar shrinks first, then the Size column is dropped, then the Name column narrows.
 - Key hints at the bottom of the screen are trimmed to fit, always keeping `? help`.

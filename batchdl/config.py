@@ -3,7 +3,7 @@ import json
 import os
 import threading
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 HOME = os.path.expanduser("~")
 CONFIG_DIR = os.environ.get("BATCHDL_CONFIG_DIR") or os.path.join(
