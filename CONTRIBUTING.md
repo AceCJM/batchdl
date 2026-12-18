@@ -14,11 +14,14 @@ Bug reports, ideas and pull requests are welcome.
 ```bash
 python3 -m unittest discover -s tests -v   # engine, downloader, listing, daemon crash/resume
 python3 tests/tui_smoke.py                 # Linux only: drives the UI in a pseudo-terminal
+python tests/tui_smoke_windows.py          # Windows only: drives the UI in a hidden console
 ```
+
+batchdl runs on Linux and Windows. Keep platform-specific code behind `os.name` checks, and run the tests on both if you touch `daemon.py`, `ipc.py`, `editor.py`, `wincurses.py` or file naming in `listing.py`. CI runs everything on both.
 
 The unit tests start a local HTTP mirror that supports `Range` and can inject faults: one-off 429s, dropped connections, slow transfers. Add a test there for any engine or downloader change.
 
-The UI smoke test sends keystrokes and checks for expected text. If you change menu order or labels, update its key sequences too.
+The UI smoke test sends keystrokes and checks for expected text. If you change menu order or labels, update the key sequences in both smoke tests.
 
 ## Adding a setting
 

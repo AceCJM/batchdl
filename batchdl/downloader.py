@@ -229,6 +229,19 @@ def _finish(job, part, dest, total):
     size = os.path.getsize(part)
     if size != total:
         raise RetryableError("Size check failed: have %d, expected %d" % (size, total))
-    os.replace(part, dest)
+    replace_file(part, dest)
     fsync_dir(os.path.dirname(dest) or ".")
     return "done", dest, total
+
+
+def replace_file(src, dest, tries=10):
+    """os.replace, retried briefly on Windows, where a virus scanner or indexer may hold
+    a freshly written file open for a moment."""
+    for i in range(tries):
+        try:
+            os.replace(src, dest)
+            return
+        except PermissionError:
+            if os.name != "nt" or i == tries - 1:
+                raise
+            time.sleep(0.5)

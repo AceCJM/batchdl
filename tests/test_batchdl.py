@@ -392,5 +392,91 @@ class TestDaemonCrash(unittest.TestCase):
             proc.wait(30)
 
 
+class TestPortability(unittest.TestCase):
+    """The Windows-specific pieces, tested on every platform."""
+
+    def test_windows_safe_names(self):
+        f = listing.safe_name
+        self.assertEqual(f("Ep 1: Pilot?.mkv", windows=True), "Ep 1_ Pilot_.mkv")
+        self.assertEqual(f('a<b>|c*"d".srt', windows=True), "a_b__c__d_.srt")
+        self.assertEqual(f("CON", windows=True), "_CON")
+        self.assertEqual(f("nul.txt", windows=True), "_nul.txt")
+        self.assertEqual(f("COM10.txt", windows=True), "COM10.txt")
+        self.assertEqual(f("Movie (2020). ", windows=True), "Movie (2020)")
+        self.assertEqual(f("...", windows=True), "_")
+        # Linux keeps names as they are apart from slashes and control characters
+        self.assertEqual(f("Ep 1: Pilot?.mkv", windows=False), "Ep 1: Pilot?.mkv")
+        self.assertEqual(f("CON", windows=False), "CON")
+
+    def test_editor_command_split(self):
+        from batchdl.editor import split_command
+        self.assertEqual(split_command('"C:\\Program Files\\Ed\\ed.exe" -n', windows=True),
+                         ["C:\\Program Files\\Ed\\ed.exe", "-n"])
+        self.assertEqual(split_command("notepad", windows=True), ["notepad"])
+        self.assertEqual(split_command("vim -u NONE", windows=False), ["vim", "-u", "NONE"])
+        self.assertEqual(split_command(sys.executable), [sys.executable])  # an existing path stays whole
+
+    def test_console_backend_keys_and_colours(self):
+        from batchdl import wincurses as wc
+        self.assertEqual(wc.key_from_event(0x26, "\x00"), wc.KEY_UP)
+        self.assertEqual(wc.key_from_event(0x0D, "\r"), "\n")
+        self.assertEqual(wc.key_from_event(0x08, "\x08"), wc.KEY_BACKSPACE)
+        self.assertEqual(wc.key_from_event(0x48, "h"), "h")
+        self.assertEqual(wc.key_from_event(0x55, "\x15"), "\x15")  # Ctrl-U
+        self.assertIsNone(wc.key_from_event(0x10, "\x00"))  # Shift on its own
+        wc.init_pair(1, wc.COLOR_BLACK, wc.COLOR_CYAN)
+        wc.init_pair(2, wc.COLOR_CYAN, -1)
+        self.assertEqual(wc.sgr(wc.color_pair(1)), "\x1b[0;30;46m")
+        self.assertEqual(wc.sgr(wc.color_pair(2) | wc.A_BOLD), "\x1b[0;1;36m")
+        self.assertEqual(wc.sgr(wc.A_REVERSE), "\x1b[0;7m")
+
+    def test_console_backend_buffer(self):
+        import io
+        from batchdl import wincurses as wc
+
+        class Out(io.StringIO):
+            def fileno(self):
+                raise OSError
+
+        out = Out()
+        scr = wc._Screen(out)  # 80x24 when there is no console
+        self.assertEqual(scr.getmaxyx(), (24, 80))
+        scr.addstr(0, 78, "abcdef")  # clipped at the edge, no error
+        scr.addstr(23, 79, "z")  # bottom-right cell is fine
+        with self.assertRaises(wc.error):
+            scr.addstr(24, 0, "x")
+        scr.refresh()
+        first = out.getvalue()
+        self.assertIn("ab", first)
+        self.assertNotIn("abc", first)
+        out.seek(0)
+        out.truncate()
+        scr.addstr(5, 0, "changed")
+        scr.refresh()
+        second = out.getvalue()
+        self.assertIn("\x1b[6;1H", second)  # only the changed row is redrawn
+        self.assertNotIn("\x1b[1;1H", second)
+
+    def test_tcp_ipc_requires_token(self):
+        import socket
+        from batchdl import ipc
+        srv = ipc._TCPServer(("127.0.0.1", 0), ipc._make_handler(lambda req: req["cmd"], "s3cret"))
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            def ask(req):
+                c = socket.create_connection(srv.server_address, timeout=5)
+                c.sendall((json.dumps(req) + "\n").encode())
+                data = c.makefile("rb").readline()
+                c.close()
+                return data
+            self.assertEqual(ask({"cmd": "ping"}), b"")
+            self.assertEqual(ask({"cmd": "ping", "token": "wrong"}), b"")
+            self.assertEqual(json.loads(ask({"cmd": "ping", "token": "s3cret"})),
+                             {"ok": True, "result": "ping"})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

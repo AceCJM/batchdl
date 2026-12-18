@@ -77,7 +77,8 @@ def cmd_daemon(args):
 def cmd_stop(args):
     try:
         ipc.call("shutdown")
-        print("daemon stopping (if it runs under systemd use: systemctl --user stop batchdl)")
+        print("daemon stopping" + ("" if os.name == "nt" else
+                                   " (if it runs under systemd use: systemctl --user stop batchdl)"))
     except ipc.DaemonNotRunning:
         print("daemon is not running")
 

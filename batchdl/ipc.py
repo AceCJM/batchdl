@@ -1,17 +1,20 @@
 """Daemon <-> client protocol: one JSON request line, one JSON reply line per connection.
 
-Uses a Unix socket (mode 600) on Linux. Where AF_UNIX is unavailable (Windows, for
-development only) it falls back to TCP on 127.0.0.1 with the port in a file.
+Uses a Unix socket (mode 600) on Linux. On Windows it uses TCP on 127.0.0.1; the port
+and a random token are written to a file in the user's private data folder, and every
+request must carry the token, so other users of the machine cannot control the daemon.
 """
+import hmac
 import json
 import os
+import secrets
 import socket
 import socketserver
 import threading
 
 from . import config
 
-HAS_UNIX = hasattr(socket, "AF_UNIX")
+HAS_UNIX = hasattr(socket, "AF_UNIX") and os.name != "nt"
 
 
 class DaemonNotRunning(Exception):
@@ -22,7 +25,7 @@ class RemoteError(Exception):
     pass
 
 
-def _make_handler(dispatch):
+def _make_handler(dispatch, token=None):
     class Handler(socketserver.StreamRequestHandler):
         def handle(self):
             try:
@@ -30,6 +33,10 @@ def _make_handler(dispatch):
                 if not line:
                     return
                 req = json.loads(line.decode("utf-8"))
+                if not isinstance(req, dict):
+                    return
+                if token is not None and not hmac.compare_digest(str(req.pop("token", "")), token):
+                    return  # not ours: drop the connection without an answer
                 try:
                     result = dispatch(req)
                     reply = {"ok": True, "result": result}
@@ -50,13 +57,13 @@ else:
 
 class _TCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
     daemon_threads = True
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"  # on Windows SO_REUSEADDR would let others bind it too
 
 
 def serve(dispatch):
     """Start the server in a background thread; returns the server object."""
-    handler = _make_handler(dispatch)
     if HAS_UNIX:
+        handler = _make_handler(dispatch)
         try:
             os.unlink(config.SOCKET_PATH)
         except FileNotFoundError:
@@ -68,9 +75,12 @@ def serve(dispatch):
             os.umask(old)
         os.chmod(config.SOCKET_PATH, 0o600)
     else:
-        srv = _TCPServer(("127.0.0.1", 0), handler)
-        with open(config.TCP_PORT_FILE, "w") as f:
-            f.write(str(srv.server_address[1]))
+        token = secrets.token_hex(32)
+        srv = _TCPServer(("127.0.0.1", 0), _make_handler(dispatch, token))
+        tmp = config.TCP_PORT_FILE + ".tmp"
+        with open(tmp, "w") as f:
+            f.write("%d %s" % (srv.server_address[1], token))
+        os.replace(tmp, config.TCP_PORT_FILE)
     t = threading.Thread(target=srv.serve_forever, name="ipc", daemon=True)
     t.start()
     return srv
@@ -87,6 +97,7 @@ def shutdown(srv):
 
 
 def _connect(timeout):
+    """Returns (socket, token or None)."""
     if HAS_UNIX:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(timeout)
@@ -95,22 +106,25 @@ def _connect(timeout):
         except (FileNotFoundError, ConnectionRefusedError, OSError) as e:
             s.close()
             raise DaemonNotRunning(str(e))
-        return s
+        return s, None
     try:
         with open(config.TCP_PORT_FILE) as f:
-            port = int(f.read().strip())
+            port, token = f.read().split()
+        port = int(port)
     except (OSError, ValueError) as e:
         raise DaemonNotRunning(str(e))
     try:
-        return socket.create_connection(("127.0.0.1", port), timeout=timeout)
+        return socket.create_connection(("127.0.0.1", port), timeout=timeout), token
     except OSError as e:
         raise DaemonNotRunning(str(e))
 
 
 def call(cmd, timeout=15, **args):
-    s = _connect(timeout)
+    s, token = _connect(timeout)
     try:
         req = dict(args, cmd=cmd)
+        if token:
+            req["token"] = token
         s.sendall((json.dumps(req) + "\n").encode("utf-8"))
         buf = b""
         while not buf.endswith(b"\n"):

@@ -1,10 +1,14 @@
 """Terminal interface (curses). Arrow keys or vim keys: j/k move, l/Enter select, h/Esc/q back."""
-import curses
 import locale
 import os
 import sys
 import time
 from urllib.parse import unquote
+
+if os.name == "nt":
+    from . import wincurses as curses  # Python for Windows has no curses
+else:
+    import curses
 
 from . import config, ipc
 from .editor import edit_urls
@@ -63,6 +67,20 @@ THEMES = {
 }
 
 
+def windows_drives():
+    import string
+    return [d + ":\\" for d in string.ascii_uppercase if os.path.isdir(d + ":\\")]
+
+
+def unicode_ok(cfg):
+    """Whether to draw with Unicode block and arrow characters."""
+    if cfg.get("ascii_ui"):
+        return False
+    if os.name == "nt":
+        return True  # the Windows console takes Unicode whatever the code page
+    return "utf" in (locale.getpreferredencoding() or "").lower()
+
+
 def fit_hints(text, width):
     """Shorten a key-hint footer ('a add  d remove  ? help') to fit, dropping hints from
     the end but keeping the last one (help)."""
@@ -89,8 +107,7 @@ class App:
         self.toast_until = 0
         self.running = True
         self.cwd = os.getcwd()
-        enc = (locale.getpreferredencoding() or "").lower()
-        self.utf = "utf" in enc and not self.cfg.get("ascii_ui")
+        self.utf = unicode_ok(self.cfg)
         self.daemon_ok = bool(ipc.ping())
         self._init_colors()
 
@@ -618,7 +635,8 @@ class OtherMenu(MenuScreen):
                  ("All events", lambda: app.push(LogScreen(app, None))),
                  ("Daemon log file", lambda: app.push(FileLogScreen(app))),
                  ("About", lambda: info(app, "About", ABOUT % (config.VERSION, config.CONFIG_PATH,
-                                                               config.DB_PATH, config.LOG_PATH))),
+                                                               config.DB_PATH, config.LOG_PATH,
+                                                               BACKGROUND_NOTE))),
                  ("Back", app.pop)]
         super().__init__(app, "Other", items, header="Other")
 
@@ -630,7 +648,15 @@ Config:   %s
 State:    %s
 Log:      %s
 
-Downloads run in a background daemon (systemd user service
+%s"""
+
+if os.name == "nt":
+    BACKGROUND_NOTE = """Downloads run in a background process, so closing this window
+does not stop them. They keep going while you are signed in to
+Windows and resume when you sign in again. Partial files are
+checkpointed and resume."""
+else:
+    BACKGROUND_NOTE = """Downloads run in a background daemon (systemd user service
 'batchdl'), so closing this screen or your SSH session does
 not stop them. Partial files are checkpointed and resume."""
 
@@ -1276,13 +1302,19 @@ class DirBrowser(ListScreen):
 
     @property
     def title(self):
-        return "Browse: " + self.path
+        return "Browse: " + (self.path or "drives")
 
     def load(self):
+        if not self.path:  # Windows: the list of drives
+            self.rows = [("drive", d) for d in windows_drives()]
+            self.sel = min(self.sel, max(0, len(self.rows) - 1))
+            return
         rows = [("use", "[ Use this folder ]"), ("mkdir", "[ New folder here... ]")]
         parent = os.path.dirname(self.path)
         if parent != self.path:
             rows.append(("up", ".. (parent folder)"))
+        elif os.name == "nt":
+            rows.append(("up", ".. (all drives)"))
         try:
             names = sorted((n for n in os.listdir(self.path)
                             if os.path.isdir(os.path.join(self.path, n))
@@ -1290,16 +1322,16 @@ class DirBrowser(ListScreen):
         except OSError as e:
             names = []
             self.app.say("Cannot list: %s" % e)
-        rows += [("dir", n + "/") for n in names]
+        rows += [("dir", n + os.sep) for n in names]
         self.rows = rows
         self.sel = min(self.sel, len(rows) - 1)
 
     def draw(self, h, w):
         app = self.app
-        app.put(2, 2, self.path, app.c["title"])
+        app.put(2, 2, self.path or "Pick a drive", app.c["title"])
 
         def render(y, idx, row, on, w):
-            attr = app.c["sel"] if on else (app.c["accent"] if row[0] != "dir" else 0)
+            attr = app.c["sel"] if on else (app.c["accent"] if row[0] not in ("dir", "drive") else 0)
             if on:
                 app.fill(y, 1, w - 2, attr)
             app.put(y, 3, row[1], attr, w - 4)
@@ -1325,11 +1357,11 @@ class DirBrowser(ListScreen):
             self.path, self.sel = os.path.expanduser("~"), 0
             self.load()
             return
-        if k == "s":
+        if k == "s" and self.path:
             app.pop()
             self.on_pick(self.path)
             return
-        if k != ENTER:
+        if k != ENTER or not self.rows:
             return
         key, label = self.selected()
         if key == "use":
@@ -1345,13 +1377,17 @@ class DirBrowser(ListScreen):
                     app.say("Cannot create: %s" % e)
             self.load()
         elif key == "up":
-            old = os.path.basename(self.path)
-            self.path = os.path.dirname(self.path)
+            old = os.path.basename(self.path) + os.sep if os.path.dirname(self.path) != self.path \
+                else self.path
+            self.path = os.path.dirname(self.path) if os.path.dirname(self.path) != self.path else ""
             self.load()
             self.keep_selection("dir")
             for i, r in enumerate(self.rows):
-                if r[1] == old + "/":
+                if r[1] == old:
                     self.sel = i
+        elif key == "drive":
+            self.path, self.sel = label, 0
+            self.load()
         elif key == "dir":
             self.path, self.sel = os.path.join(self.path, label[:-1]), 0
             self.load()
@@ -1441,8 +1477,7 @@ class ConfigScreen(ListScreen):
             return
         app.save_cfg()
         if key == "ascii_ui":
-            enc = (locale.getpreferredencoding() or "").lower()
-            app.utf = "utf" in enc and not app.cfg["ascii_ui"]
+            app.utf = unicode_ok(app.cfg)
         if key == "theme":
             app._init_colors()
         app.say("Saved %s = %s" % (label, config.display(key, app.cfg[key])))
@@ -1507,7 +1542,8 @@ class DaemonScreen(MenuScreen):
     def stop(self):
         from .daemon import systemd_unit_installed
         if not confirm(self.app, "Stop the daemon?\nAll downloads pause until it starts again\n"
-                       "(it starts again at boot, or when you open batchdl)."):
+                       "(it starts again %s, or when you open batchdl)."
+                       % ("when you sign in" if os.name == "nt" else "at boot")):
             return
         if systemd_unit_installed():
             import subprocess

@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- **Windows support.** batchdl now runs on Windows 10 (1809+) and 11 with Python 3.9+ and still needs no extra packages:
+  - `install.ps1` installs it for the current user (no administrator rights), adds `batchdl` to the `PATH`, and starts the downloader at sign-in with a Startup-folder shortcut.
+  - The interface draws itself with the Windows console API (`batchdl/wincurses.py`), since Python for Windows has no curses. Works in Windows Terminal and the classic console.
+  - The background process runs windowless and survives closing the terminal. Its local connection is protected with a random token.
+  - New setting *Keep the PC awake while downloading* (on by default) stops Windows sleeping during downloads.
+  - File names Windows rejects are adjusted (`: * ? " < > |`, trailing dots, `CON`, `NUL`...).
+  - The folder browser lists drives above `C:\`. URL lists open in Notepad by default; GUI editors that return at once are waited for.
+- A Windows smoke test (`tests/tui_smoke_windows.py`) and Windows jobs in CI.
+
 ## [1.0.2] - 2026-12-18
 
 ### Added

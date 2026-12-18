@@ -1,4 +1,5 @@
 """Directory-index parsing (Apache, nginx, Caddy, lighttpd, python http.server...)."""
+import os
 import posixpath
 import re
 import urllib.parse
@@ -7,6 +8,8 @@ from html.parser import HTMLParser
 from .net import normalize_url
 
 _BAD_CHARS = re.compile(r'[\x00-\x1f/\\]')
+_BAD_CHARS_WIN = re.compile(r'[\x00-\x1f/\\<>:"|?*]')
+_RESERVED_WIN = re.compile(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$', re.I)
 
 
 class _LinkParser(HTMLParser):
@@ -25,9 +28,17 @@ def natural_key(s):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", s)]
 
 
-def safe_name(name):
-    """Make one path component safe for the local filesystem."""
-    name = _BAD_CHARS.sub("_", name).strip()
+def safe_name(name, windows=None):
+    """Make one path component safe for the local filesystem. On Windows, also replace
+    the characters Windows forbids, drop trailing dots and spaces, and avoid device names
+    such as CON or NUL."""
+    if windows is None:
+        windows = os.name == "nt"
+    name = (_BAD_CHARS_WIN if windows else _BAD_CHARS).sub("_", name).strip()
+    if windows:
+        name = name.rstrip(". ")
+        if _RESERVED_WIN.match(name):
+            name = "_" + name
     if name in ("", ".", ".."):
         name = "_"
     return name[:255]

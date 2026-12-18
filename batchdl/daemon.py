@@ -33,14 +33,16 @@ def _single_instance():
     """Hold an exclusive lock on the pid file for the daemon's lifetime."""
     fh = open(config.PID_PATH, "a+")
     try:
-        import fcntl
-        try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(1 << 20)  # lock one byte well past the pid, so the pid stays readable
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            fh.close()
-            return None
-    except ImportError:  # Windows (development only)
-        pass
+    except OSError:
+        fh.close()
+        return None
     fh.seek(0)
     fh.truncate()
     fh.write(str(os.getpid()))
@@ -111,18 +113,44 @@ def run(foreground=True):
 
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
+    if hasattr(signal, "SIGBREAK"):  # Windows: Ctrl+Break in a console
+        signal.signal(signal.SIGBREAK, on_signal)
     if hasattr(signal, "SIGHUP"):
         signal.signal(signal.SIGHUP, lambda s, f: engine.reload_config())
+    awake = KeepAwake()
     try:
         while not stop.is_set():
             stop.wait(1.0)
+            awake.update(bool(engine.active) and engine.cfg.get("keep_awake", True))
     finally:
+        awake.update(False)
         log.info("daemon stopping: checkpointing active downloads")
         ipc.shutdown(srv)
         engine.stop()
         db.close()
         log.info("daemon stopped")
     return 0
+
+
+class KeepAwake:
+    """On Windows, stop the PC from going to sleep while files are downloading. The
+    display can still turn off. Elsewhere this does nothing."""
+
+    def __init__(self):
+        self.on = False
+
+    def update(self, want):
+        if os.name != "nt" or want == self.on:
+            return
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        flags = ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if want else 0)
+        try:
+            ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(flags))
+            self.on = want
+            log.info("keeping the PC awake while downloading" if want else "sleep allowed again")
+        except (AttributeError, OSError):
+            pass
 
 
 # ---------------------------------------------------------------- starting it
@@ -153,20 +181,37 @@ def start_background():
     if how is None:
         entry = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              "batchdl.py")
-        kw = {}
-        if os.name == "posix":
-            kw["start_new_session"] = True
-        else:
-            kw["creationflags"] = 0x00000008 | 0x00000200  # DETACHED_PROCESS | NEW_PROCESS_GROUP
-        subprocess.Popen([sys.executable, entry, "daemon", "--quiet"],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, close_fds=True, **kw)
+        _spawn_detached([background_python(), entry, "daemon", "--quiet"])
         how = "background process"
     for _ in range(40):
         if ipc.ping():
             return True, how
         time.sleep(0.25)
     return False, how
+
+
+def background_python():
+    """The interpreter for the daemon. On Windows pythonw.exe, which never opens a window."""
+    if os.name == "nt":
+        w = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        if os.path.isfile(w):
+            return w
+    return sys.executable
+
+
+def _spawn_detached(cmd):
+    kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+              close_fds=True)
+    if os.name != "nt":
+        subprocess.Popen(cmd, start_new_session=True, **kw)
+        return
+    # No console, its own process group, and out of the terminal's job object if it has
+    # one, so closing the terminal window does not take the downloads with it.
+    DETACHED_PROCESS, NEW_PROCESS_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
+    try:
+        subprocess.Popen(cmd, creationflags=DETACHED_PROCESS | NEW_PROCESS_GROUP | BREAKAWAY, **kw)
+    except OSError:  # the job does not allow breaking away
+        subprocess.Popen(cmd, creationflags=DETACHED_PROCESS | NEW_PROCESS_GROUP, **kw)
 
 
 def restart_background():

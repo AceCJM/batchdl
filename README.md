@@ -3,12 +3,13 @@
 [![Tests](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml/badge.svg)](https://github.com/AceCJM/batchdl/actions/workflows/tests.yml)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 ![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)
+![Linux | Windows](https://img.shields.io/badge/platform-Linux%20%7C%20Windows-lightgrey)
 
 **A background batch downloader for HTTP directory listings, with a terminal UI.**
 
-Paste a list of file and folder URLs into vim or nano. batchdl walks the folders and downloads everything in order. It runs in the background, so you can log out of SSH and check back later. Interrupted downloads resume from a checkpoint and are never left corrupted.
+Paste a list of file and folder URLs into your editor (nano, vim, Notepad...). batchdl walks the folders and downloads everything in order. It runs in the background, so you can log out of SSH or close the window and check back later. Interrupted downloads resume from a checkpoint and are never left corrupted.
 
-It's written in pure Python 3 using only the standard library. Nothing to `pip install`.
+It runs on **Linux** and **Windows**, and is written in pure Python 3 using only the standard library. Nothing to `pip install`.
 
 <p align="center">
   <img src="docs/screenshots/detail.svg" alt="batchdl run view: a folder of films downloading, with per-file progress bars, sizes and speeds" width="868">
@@ -17,7 +18,7 @@ It's written in pure Python 3 using only the standard library. Nothing to `pip i
 ## Features
 
 - **Edit-a-list workflow.** Opens your editor, takes one URL per line, and downloads them in that order. A folder URL downloads everything inside it, recursively and in natural order (Season 2 before Season 10).
-- **Runs in the background.** A systemd user service does the downloading. Close the UI or your SSH session, then reopen `batchdl` anytime to watch progress.
+- **Runs in the background.** On Linux a systemd user service does the downloading; on Windows a windowless background process that starts when you sign in. Close the UI, your SSH session or the terminal window, then reopen `batchdl` anytime to watch progress.
 - **Crash-safe checkpoints.** Partial data is saved to disk (fsync) before progress is recorded. After a crash, reboot or dropped connection, the download resumes with an HTTP `Range` request from the last safe byte. Files only get their final name once complete and size-checked.
 - **Edit runs live.** Add URLs, remove URLs or single files, pause or resume a file or a whole run, retry failures, and change concurrency, all while downloads continue.
 - **Polite to rate-limited mirrors.** A per-host connection cap and request rate limit, honoring `Retry-After`, and a host-wide cooldown on `429 Too Many Requests`. Network errors retry indefinitely with backoff.
@@ -30,13 +31,21 @@ Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index p
 
 ## Requirements
 
-- Linux with Python **3.9+** (the Debian/Ubuntu `python3` package includes everything needed; CI tests 3.11-3.14)
+**Linux**
+- Python **3.9+** (the Debian/Ubuntu `python3` package includes everything needed)
 - `nano` or `vim` (or any editor set in Settings)
 - systemd, for the background service. Without it, batchdl starts its daemon as a normal background process.
 
-Developed and tested on Debian 13.
+**Windows**
+- Windows 10 (1809 or later) or Windows 11
+- Python **3.9+** from [python.org](https://www.python.org/downloads/) or `winget install Python.Python.3.13`. No extra packages: batchdl draws its interface with the Windows console API itself.
+- Windows Terminal is recommended; the classic console works too. Notepad is used for URL lists unless you pick another editor.
+
+Developed on Debian 13 and Windows 11. CI tests Python 3.11-3.14 on Linux and Windows.
 
 ## Install
+
+### Linux
 
 ```bash
 git clone https://github.com/AceCJM/batchdl.git
@@ -53,6 +62,27 @@ The installer:
 If `~/.local/bin` isn't on your `PATH`, the installer prints the line to add.
 
 **Upgrade:** `git pull && sh install.sh`. **Uninstall:** `sh install.sh --uninstall`. Settings and history are kept in `~/.config/batchdl` and `~/.local/share/batchdl`; delete those folders to remove everything.
+
+### Windows
+
+In PowerShell ([download the ZIP](https://github.com/AceCJM/batchdl/archive/refs/heads/main.zip) instead if you don't have git):
+
+```powershell
+git clone https://github.com/AceCJM/batchdl.git
+cd batchdl
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+The installer needs no administrator rights. It:
+
+1. copies the program to `%LOCALAPPDATA%\Programs\batchdl` and adds that folder to your user `PATH`, so `batchdl` works in new terminal windows;
+2. starts the downloader in the background (with `pythonw`, so no window), and adds a shortcut to your Startup folder so it starts again each time you sign in.
+
+Downloads keep going when you close the terminal window, and the PC is kept awake while files are downloading (the screen can still turn off; see *Settings*). Windows stops all your programs when you sign out or restart, so downloads pause then and resume from their checkpoints when you sign in again.
+
+**Upgrade:** `git pull`, then run the installer again. **Uninstall:** `powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall`. Settings and history are kept in `%APPDATA%\batchdl` and `%LOCALAPPDATA%\batchdl`; delete those folders to remove everything. Options: `-InstallDir <folder>`, `-NoPath`, `-NoStartup`.
+
+File names that Windows doesn't allow are adjusted when saving: `: * ? " < > |` become `_`, trailing dots and spaces are dropped, and device names such as `CON` or `NUL` get a `_` in front.
 
 ## Usage
 
@@ -164,16 +194,20 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Lots of 429 errors:** set *Max connections per host* to 1 and *Requests per second* to 0.5. See [tuning for strict mirrors](docs/configuration.md#tuning-for-strict-mirrors).
 - **Boxes or bars look broken:** turn on *Settings → ASCII-only interface*, or use a UTF-8 locale.
 - **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
-- **Daemon problems:** see `journalctl --user -u batchdl` and *Other → Daemon log file*.
+- **Daemon problems:** see `journalctl --user -u batchdl` (Linux) and *Other → Daemon log file*.
+- **Windows: `batchdl` is not recognized:** open a new terminal window after installing, so it picks up the new `PATH`. Or run `%LOCALAPPDATA%\Programs\batchdl\batchdl.cmd`.
+- **Windows: "running scripts is disabled on this system":** start the installer with `powershell -ExecutionPolicy Bypass -File install.ps1` as shown above; this doesn't change any setting.
+- **Windows: a download fails with "path not found" for very deep folders:** Windows limits paths to 260 characters unless long paths are turned on. Pick a shorter output folder, or [enable long paths](https://learn.microsoft.com/windows/win32/fileio/maximum-file-path-limitation#enable-long-paths-in-windows-10-version-1607-and-later).
 
 ## Development
 
 ```bash
 python3 -m unittest discover -s tests -v   # engine tests against a local fault-injecting mirror
-python3 tests/tui_smoke.py                 # drives the real UI through a pseudo-terminal
+python3 tests/tui_smoke.py                 # Linux: drives the real UI through a pseudo-terminal
+python tests/tui_smoke_windows.py          # Windows: drives the real UI in a hidden console
 ```
 
-The engine tests run on Windows too, for development. The daemon falls back to TCP on localhost there, but the UI and service are Linux-only. See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Responsible use
 

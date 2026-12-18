@@ -4,6 +4,7 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 
 from .net import normalize_url, valid_url
 
@@ -17,11 +18,37 @@ TEMPLATE = """\
 """
 
 
+# GUI editors that return at once unless told to wait for the file to be closed.
+_WAIT_FLAGS = {"code": "--wait", "code-insiders": "--wait", "codium": "--wait",
+               "subl": "--wait", "gedit": "--wait", "kate": "--block"}
+
+
+def split_command(cand, windows=None):
+    """Split an editor command line. A path to an existing file is kept whole, so
+    C:\\Program Files\\Notepad++\\notepad++.exe works without quotes."""
+    if windows is None:
+        windows = os.name == "nt"
+    cand = cand.strip()
+    if os.path.isfile(cand.strip('"')):
+        return [cand.strip('"')]
+    if windows:  # shlex in POSIX mode would eat the backslashes of Windows paths
+        return [t[1:-1] if len(t) > 1 and t[0] == t[-1] == '"' else t
+                for t in shlex.split(cand, posix=False)]
+    return shlex.split(cand)
+
+
 def pick_editor(cfg):
     for cand in (cfg.get("editor"), os.environ.get("VISUAL"), os.environ.get("EDITOR")):
-        if cand and shutil.which(shlex.split(cand)[0]):
-            return shlex.split(cand)
-    for name in ("nano", "vim", "vi", "notepad"):
+        if cand and cand.strip():
+            cmd = split_command(cand)
+            if cmd and shutil.which(cmd[0]):
+                name = os.path.splitext(os.path.basename(cmd[0]))[0].lower()
+                flag = _WAIT_FLAGS.get(name)
+                if flag and flag not in cmd and "-w" not in cmd:
+                    cmd.append(flag)
+                return cmd
+    names = ("notepad", "nano", "vim", "vi") if os.name == "nt" else ("nano", "vim", "vi")
+    for name in names:
         if shutil.which(name):
             return [name]
     raise RuntimeError("No text editor found. Install nano or vim, or set one in Settings.")
@@ -33,8 +60,16 @@ def edit_text(cfg, initial):
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(initial)
+        before = os.stat(path).st_mtime_ns
+        started = time.monotonic()
         subprocess.call(cmd + [path])
-        with open(path, "r", encoding="utf-8", errors="replace") as f:
+        if time.monotonic() - started < 2 and os.stat(path).st_mtime_ns == before:
+            # The editor handed the file to a window of its own and returned at once.
+            try:
+                input("\nEdit the list in the editor window, save it, then press Enter here... ")
+            except EOFError:
+                pass
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
             return f.read()
     finally:
         try:

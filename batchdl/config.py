@@ -6,14 +6,18 @@ import threading
 VERSION = "1.0.2"
 
 HOME = os.path.expanduser("~")
-CONFIG_DIR = os.environ.get("BATCHDL_CONFIG_DIR") or os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config"), "batchdl")
-DATA_DIR = os.environ.get("BATCHDL_DATA_DIR") or os.path.join(
-    os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share"), "batchdl")
+if os.name == "nt":  # %APPDATA%\batchdl for settings, %LOCALAPPDATA%\batchdl for state
+    _CONFIG_BASE = os.environ.get("APPDATA") or os.path.join(HOME, "AppData", "Roaming")
+    _DATA_BASE = os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local")
+else:
+    _CONFIG_BASE = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
+    _DATA_BASE = os.environ.get("XDG_DATA_HOME") or os.path.join(HOME, ".local", "share")
+CONFIG_DIR = os.environ.get("BATCHDL_CONFIG_DIR") or os.path.join(_CONFIG_BASE, "batchdl")
+DATA_DIR = os.environ.get("BATCHDL_DATA_DIR") or os.path.join(_DATA_BASE, "batchdl")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
 DB_PATH = os.path.join(DATA_DIR, "state.db")
 SOCKET_PATH = os.path.join(DATA_DIR, "daemon.sock")
-TCP_PORT_FILE = os.path.join(DATA_DIR, "daemon.port")  # used only where AF_UNIX is missing
+TCP_PORT_FILE = os.path.join(DATA_DIR, "daemon.port")  # Windows: port and access token
 LOG_PATH = os.path.join(DATA_DIR, "batchdl.log")
 PID_PATH = os.path.join(DATA_DIR, "daemon.pid")
 
@@ -48,7 +52,7 @@ SCHEMA = {
     "output_dir": ("", "path", "Default output directory",
                    "Empty means the directory you start batchdl from."),
     "editor": ("", "str", "Editor",
-               "Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi."),
+               "Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi (Notepad on Windows)."),
     "user_agent": ("batchdl/" + VERSION, "str", "User-Agent", "Sent with every request."),
     "headers": ([], "headers", "Extra HTTP headers",
                 "Extra 'Name: value' headers, e.g. a Cookie, separated by ';;'."),
@@ -60,6 +64,9 @@ SCHEMA = {
                             "When removing a URL or file from a run, keep its partial download."),
     "checkpoint_mb": (8, "int", "Checkpoint every (MiB)",
                       "How often partial downloads are flushed to disk and recorded."),
+    "keep_awake": (True, "bool", "Keep the PC awake while downloading",
+                   "Windows only: stops sleep while files are downloading. The screen can still "
+                   "turn off. Has no effect on Linux."),
     "ascii_ui": (False, "bool", "ASCII-only interface", "Use plain characters if boxes look broken."),
     "theme": ("cyan", "choice:cyan|blue|green|magenta|yellow|high-contrast|light|mono",
               "Color theme", "Highlight color of the interface. Uses your terminal's own palette. "
@@ -72,6 +79,8 @@ DOWNLOAD_KEYS = ["max_concurrent", "max_per_host", "requests_per_sec", "max_retr
                  "connect_timeout", "existing_files", "probe_sizes"]
 SETTINGS_KEYS = ["editor", "user_agent", "headers", "auth_user", "auth_pass",
                  "disk_margin_gb", "keep_part_on_remove", "checkpoint_mb", "theme", "ascii_ui"]
+if os.name == "nt":
+    SETTINGS_KEYS.insert(SETTINGS_KEYS.index("theme"), "keep_awake")
 
 _lock = threading.Lock()
 

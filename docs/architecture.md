@@ -1,6 +1,6 @@
 # Architecture
 
-batchdl has two halves that talk over a Unix socket:
+batchdl has two halves that talk over a local connection (a Unix socket on Linux, TCP on 127.0.0.1 with a secret token on Windows):
 
 ```
  batchdl (UI / CLI)  ──JSON over ~/.local/share/batchdl/daemon.sock──▶  batchdl daemon
@@ -10,7 +10,7 @@ batchdl has two halves that talk over a Unix socket:
                                                                         └─ SQLite state.db (WAL)
 ```
 
-The **daemon** owns all state and does all network I/O. It runs as the systemd user service `batchdl`. The **UI** is a thin client: it polls the daemon about once a second and sends commands. Closing it changes nothing.
+The **daemon** owns all state and does all network I/O. It runs as the systemd user service `batchdl` on Linux, and as a windowless `pythonw` process started at sign-in on Windows. The **UI** is a thin client: it polls the daemon about once a second and sends commands. Closing it changes nothing.
 
 ## Modules
 
@@ -24,10 +24,11 @@ The **daemon** owns all state and does all network I/O. It runs as the systemd u
 | `batchdl/listing.py` | Parses directory-index HTML and walks it depth-first in natural sort order. |
 | `batchdl/downloader.py` | Downloads one file: resume, checkpoints, size check, atomic rename. |
 | `batchdl/engine.py` | Runs, worker pool, per-host limits, request pacing, backoff, the lister thread, live commands, status snapshots. |
-| `batchdl/ipc.py` | One JSON request and one JSON reply per connection. Uses a Unix socket (mode 600), or TCP on localhost where `AF_UNIX` is missing. |
-| `batchdl/daemon.py` | Daemon main loop, signal handling (SIGTERM checkpoints and exits, SIGHUP reloads config), single-instance lock, starting it from the UI. |
-| `batchdl/editor.py` | Opens `$EDITOR`/nano/vim on a temp file and parses the URL list. |
+| `batchdl/ipc.py` | One JSON request and one JSON reply per connection. Linux: a Unix socket (mode 600). Windows: TCP on 127.0.0.1; the port and a random 256-bit token go in `daemon.port` in the user's private data folder, and requests without the token are dropped. |
+| `batchdl/daemon.py` | Daemon main loop, signal handling (SIGTERM checkpoints and exits, SIGHUP reloads config), single-instance lock (`flock`, or `msvcrt.locking` on Windows), keeping Windows awake while downloading, starting it from the UI (detached, and out of the terminal's job object on Windows). |
+| `batchdl/editor.py` | Opens `$EDITOR`/nano/vim (Notepad on Windows) on a temp file and parses the URL list. Waits for GUI editors that return at once. |
 | `batchdl/tui.py` | curses UI: screen stack, menus, lists, prompts, folder browser. |
+| `batchdl/wincurses.py` | Windows only: the part of the curses API the UI uses, built on the console API (input) and VT escape sequences (output), since Python for Windows has no curses. Redraws only the rows that changed. |
 
 ## Data model
 

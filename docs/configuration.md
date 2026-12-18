@@ -1,6 +1,6 @@
 # Configuration
 
-All settings can be changed from the menus (**Download config** and **Settings**) and take effect immediately, including for downloads already running. They are stored as JSON in `~/.config/batchdl/config.json` (mode 600). You can also edit that file by hand; run `systemctl --user reload batchdl` afterwards (or restart the daemon) so the running daemon picks up the change.
+All settings can be changed from the menus (**Download config** and **Settings**) and take effect immediately, including for downloads already running. They are stored as JSON in `~/.config/batchdl/config.json` (mode 600), or `%APPDATA%\batchdl\config.json` on Windows. You can also edit that file by hand; afterwards run `systemctl --user reload batchdl` on Linux, or restart the daemon (*Other → Daemon status → Restart*) on either system, so the running daemon picks up the change.
 
 ## Download config
 
@@ -21,7 +21,7 @@ All settings can be changed from the menus (**Download config** and **Settings**
 
 | Key | Menu label | Type | Default | What it does |
 |---|---|---|---|---|
-| `editor` | Editor | text | (empty) | Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi. |
+| `editor` | Editor | text | (empty) | Command used to edit URL lists. Empty: $VISUAL, $EDITOR, then nano/vim/vi (Notepad on Windows). |
 | `user_agent` | User-Agent | text | `batchdl/<version>` | Sent with every request. |
 | `headers` | Extra HTTP headers | list | (empty) | Extra 'Name: value' headers, e.g. a Cookie, separated by ';;'. |
 | `auth_user` | HTTP basic auth user | text | (empty) | Leave empty if the mirror uses IP access. |
@@ -29,6 +29,7 @@ All settings can be changed from the menus (**Download config** and **Settings**
 | `disk_margin_gb` | Keep free disk space (GiB) | number | `2.0` | Pause a run instead of filling the disk past this margin. |
 | `keep_part_on_remove` | Keep .part files on remove | on/off | off | When removing a URL or file from a run, keep its partial download. |
 | `checkpoint_mb` | Checkpoint every (MiB) | integer | `8` | How often partial downloads are flushed to disk and recorded. |
+| `keep_awake` | Keep the PC awake while downloading | on/off | on | Windows only: stops sleep while files are downloading. The screen can still turn off. Has no effect on Linux. |
 | `theme` | Color theme | `cyan` / `blue` / `green` / `magenta` / `yellow` / `high-contrast` / `light` / `mono` | `cyan` | Highlight color of the interface. Uses your terminal's own palette. light: for terminals with a light background. high-contrast: white highlights. mono: no colors, reverse video only. |
 | `ascii_ui` | ASCII-only interface | on/off | off | Use plain characters if boxes look broken. |
 | `output_dir` | Default output directory | path | (empty) | Empty means the directory you start batchdl from. |
@@ -57,5 +58,7 @@ batchdl already honours `Retry-After` and pauses the whole host during a 429 coo
 | `~/.local/share/batchdl/daemon.sock` | Socket the interface uses to talk to the daemon |
 | `~/.local/share/batchdl/app/` | Installed program |
 | `~/.config/systemd/user/batchdl.service` | systemd user unit |
+
+On Windows the same files live in `%APPDATA%\batchdl` (settings) and `%LOCALAPPDATA%\batchdl` (state, log, and `daemon.port`, which holds the port and access token instead of a socket). The program is installed in `%LOCALAPPDATA%\Programs\batchdl`, with a `batchdl.lnk` shortcut in your Startup folder.
 
 The environment variables `BATCHDL_CONFIG_DIR` and `BATCHDL_DATA_DIR` override the two directories (the tests use this).

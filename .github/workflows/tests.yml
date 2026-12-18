@@ -24,3 +24,28 @@ jobs:
         run: python tests/tui_smoke.py
       - name: Installer syntax
         run: sh -n install.sh
+
+  windows:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Compile
+        shell: bash
+        run: python -m py_compile batchdl.py batchdl/*.py tests/*.py
+      - name: Engine tests
+        run: python -m unittest discover -s tests -v
+      - name: UI smoke test
+        run: python tests/tui_smoke_windows.py
+      - name: Installer syntax
+        shell: powershell
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD\install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
