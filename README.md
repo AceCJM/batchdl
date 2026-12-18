@@ -68,7 +68,7 @@ Run `batchdl`.
 | **Active runs** | Progress bar, size, speed, ETA and file counts per run, plus runs that finished in the last 24 hours. Open a run to see every file. |
 | **Output directory** | The default folder for new batches, chosen with a folder browser or by typing a path. Leave it empty to use the folder you start `batchdl` from. |
 | **Download config** | Concurrency, per-host limits, request rate, retries, bandwidth cap, timeouts, and what to do with existing files. |
-| **Settings** | Editor, User-Agent, extra headers or cookies, HTTP basic auth, disk-space margin, checkpoint interval, ASCII-only mode. |
+| **Settings** | Editor, User-Agent, extra headers or cookies, HTTP basic auth, disk-space margin, checkpoint interval, color theme, ASCII-only mode. |
 | **Other** | Run history, daemon status (start, restart, stop), event log, daemon log, About. |
 | **Quit** | Closes the UI. Downloads keep running. |
 
@@ -115,6 +115,21 @@ https://mirror.example.org/pub/isos/debian-13.iso
 | `L` | the run's event log |
 | Enter | collapse or expand a folder; show a file's details |
 
+### Color themes
+
+*Settings → Color theme* changes the highlight color, and the new theme applies immediately. Themes use your terminal's own palette, so they match your color scheme.
+
+| Theme | Use it for |
+|---|---|
+| `cyan` (default), `blue`, `green`, `magenta`, `yellow` | Picking the highlight color you like |
+| `high-contrast` | White highlights, the easiest to read on any dark scheme |
+| `light` | Terminals with a light background |
+| `mono` | No colors at all, only reverse video and bold |
+
+<p align="center">
+  <img src="docs/screenshots/themes.svg" alt="The run view in each of the eight color themes" width="868">
+</p>
+
 ### Command line
 
 ```bash
@@ -148,6 +163,7 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Downloads stop when I log out:** linger isn't enabled. Run `sudo loginctl enable-linger $USER`.
 - **Lots of 429 errors:** set *Max connections per host* to 1 and *Requests per second* to 0.5. See [tuning for strict mirrors](docs/configuration.md#tuning-for-strict-mirrors).
 - **Boxes or bars look broken:** turn on *Settings → ASCII-only interface*, or use a UTF-8 locale.
+- **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
 - **Daemon problems:** see `journalctl --user -u batchdl` and *Other → Daemon log file*.
 
 ## Development

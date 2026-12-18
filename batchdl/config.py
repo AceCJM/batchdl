@@ -61,13 +61,17 @@ SCHEMA = {
     "checkpoint_mb": (8, "int", "Checkpoint every (MiB)",
                       "How often partial downloads are flushed to disk and recorded."),
     "ascii_ui": (False, "bool", "ASCII-only interface", "Use plain characters if boxes look broken."),
+    "theme": ("cyan", "choice:cyan|blue|green|magenta|yellow|high-contrast|light|mono",
+              "Color theme", "Highlight color of the interface. Uses your terminal's own palette. "
+              "light: for terminals with a light background. high-contrast: white highlights. "
+              "mono: no colors, reverse video only."),
 }
 
 DOWNLOAD_KEYS = ["max_concurrent", "max_per_host", "requests_per_sec", "max_retries",
                  "retry_base_delay", "retry_max_delay", "bandwidth_limit_kbps",
                  "connect_timeout", "existing_files", "probe_sizes"]
 SETTINGS_KEYS = ["editor", "user_agent", "headers", "auth_user", "auth_pass",
-                 "disk_margin_gb", "keep_part_on_remove", "checkpoint_mb", "ascii_ui"]
+                 "disk_margin_gb", "keep_part_on_remove", "checkpoint_mb", "theme", "ascii_ui"]
 
 _lock = threading.Lock()
 

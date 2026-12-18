@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+- **Color themes:** *Settings → Color theme* offers cyan (default), blue, green, magenta, yellow, high-contrast, light (for light terminal backgrounds) and mono. A new theme applies immediately.
+- `g` / `G` jump to the first or last option in choice dialogs.
+
+### Fixed
+- The top bar title and the highlighted row were hard to read in many terminal themes. Bold black text is drawn as dark gray, which sat on the cyan highlight. Text on a colored background is no longer bold when its foreground is black.
+
 ## [1.0.1] - 2026-12-17
 
 ### Fixed

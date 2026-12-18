@@ -29,6 +29,7 @@ All settings can be changed from the menus (**Download config** and **Settings**
 | `disk_margin_gb` | Keep free disk space (GiB) | number | `2.0` | Pause a run instead of filling the disk past this margin. |
 | `keep_part_on_remove` | Keep .part files on remove | on/off | off | When removing a URL or file from a run, keep its partial download. |
 | `checkpoint_mb` | Checkpoint every (MiB) | integer | `8` | How often partial downloads are flushed to disk and recorded. |
+| `theme` | Color theme | `cyan` / `blue` / `green` / `magenta` / `yellow` / `high-contrast` / `light` / `mono` | `cyan` | Highlight color of the interface. Uses your terminal's own palette. light: for terminals with a light background. high-contrast: white highlights. mono: no colors, reverse video only. |
 | `ascii_ui` | ASCII-only interface | on/off | off | Use plain characters if boxes look broken. |
 | `output_dir` | Default output directory | path | (empty) | Empty means the directory you start batchdl from. |
 

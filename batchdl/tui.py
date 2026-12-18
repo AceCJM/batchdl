@@ -40,6 +40,29 @@ def fmt_eta(s):
     return "%dm%02ds" % (m, sec)
 
 
+COLOR_KEYS = ("button", "sel", "title", "good", "warn", "bad", "dim", "bar", "accent")
+
+# Colour themes, built from the 8 basic terminal colours so they follow the terminal's palette.
+# accent: headings, folders and active downloads. sel: the highlighted row.
+# bar: the top title bar. button: unselected main-menu buttons. Each pair is (fg, bg).
+_K, _W = curses.COLOR_BLACK, curses.COLOR_WHITE
+THEMES = {
+    "cyan": {"accent": curses.COLOR_CYAN, "sel": (_K, curses.COLOR_CYAN),
+             "bar": (_K, curses.COLOR_CYAN), "button": (_K, _W)},
+    "blue": {"accent": curses.COLOR_BLUE, "sel": (_W, curses.COLOR_BLUE),
+             "bar": (_W, curses.COLOR_BLUE), "button": (_K, _W)},
+    "green": {"accent": curses.COLOR_GREEN, "sel": (_K, curses.COLOR_GREEN),
+              "bar": (_K, curses.COLOR_GREEN), "button": (_K, _W)},
+    "magenta": {"accent": curses.COLOR_MAGENTA, "sel": (_W, curses.COLOR_MAGENTA),
+                "bar": (_W, curses.COLOR_MAGENTA), "button": (_K, _W)},
+    "yellow": {"accent": curses.COLOR_YELLOW, "sel": (_K, curses.COLOR_YELLOW),
+               "bar": (_K, curses.COLOR_YELLOW), "button": (_K, _W)},
+    "high-contrast": {"accent": _W, "sel": (_K, _W), "bar": (_K, _W), "button": (_W, _K)},
+    "light": {"accent": curses.COLOR_BLUE, "sel": (_W, curses.COLOR_BLUE),
+              "bar": (_W, curses.COLOR_BLUE), "button": (_W, _K)},
+}
+
+
 def fit_hints(text, width):
     """Shorten a key-hint footer ('a add  d remove  ? help') to fit, dropping hints from
     the end but keeping the last one (help)."""
@@ -73,14 +96,22 @@ class App:
 
     # -- colours / drawing helpers
     def _init_colors(self):
+        """Set up colour pairs for the configured theme. Safe to call again to switch themes."""
         self.c = {}
+        self._boldable = {}
         try:
             curses.curs_set(0)
         except curses.error:
             pass
-        if not curses.has_colors():
-            for k in ("button", "sel", "title", "good", "warn", "bad", "dim", "bar", "accent"):
-                self.c[k] = curses.A_REVERSE if k in ("sel", "bar") else curses.A_NORMAL
+        theme = self.cfg.get("theme") or "cyan"
+        if theme not in THEMES and theme != "mono":
+            theme = "cyan"
+        if theme == "mono" or not curses.has_colors():
+            for k in COLOR_KEYS:
+                self.c[k] = {"sel": curses.A_REVERSE | curses.A_BOLD, "bar": curses.A_REVERSE,
+                             "title": curses.A_BOLD, "accent": curses.A_BOLD, "bad": curses.A_BOLD,
+                             "dim": curses.A_DIM}.get(k, curses.A_NORMAL)
+                self._boldable[k] = True
             return
         curses.start_color()
         try:
@@ -88,18 +119,29 @@ class App:
             bg = -1
         except curses.error:
             bg = curses.COLOR_BLACK
-        pairs = {"button": (curses.COLOR_BLACK, curses.COLOR_WHITE),
-                 "sel": (curses.COLOR_BLACK, curses.COLOR_CYAN),
-                 "title": (curses.COLOR_CYAN, bg), "good": (curses.COLOR_GREEN, bg),
-                 "warn": (curses.COLOR_YELLOW, bg), "bad": (curses.COLOR_RED, bg),
-                 "dim": (curses.COLOR_WHITE, bg), "bar": (curses.COLOR_BLACK, curses.COLOR_CYAN),
-                 "accent": (curses.COLOR_CYAN, bg)}
-        for i, (k, (fg, b)) in enumerate(pairs.items(), start=1):
+        t = THEMES[theme]
+        light = theme == "light"
+        pairs = {"button": t["button"], "sel": t["sel"], "bar": t["bar"],
+                 "title": (t["accent"], bg), "accent": (t["accent"], bg),
+                 "good": (curses.COLOR_GREEN, bg),
+                 "warn": (curses.COLOR_MAGENTA if light else curses.COLOR_YELLOW, bg),
+                 "bad": (curses.COLOR_RED, bg),
+                 "dim": (-1 if (light and bg == -1) else curses.COLOR_WHITE, bg)}
+        for i, k in enumerate(COLOR_KEYS, start=1):
+            fg, b = pairs[k]
             curses.init_pair(i, fg, b)
             self.c[k] = curses.color_pair(i)
-        self.c["title"] |= curses.A_BOLD
-        self.c["sel"] |= curses.A_BOLD
-        self.c["dim"] |= curses.A_DIM
+            # Bold black is drawn as dark grey by most terminals: unreadable on a coloured
+            # background. Only embolden text whose foreground isn't black.
+            self._boldable[k] = fg != curses.COLOR_BLACK
+        for k in ("title", "sel"):
+            self.c[k] = self.bold(k)
+        if not light:
+            self.c["dim"] |= curses.A_DIM
+
+    def bold(self, key):
+        """The attribute for `key`, in bold if that stays readable."""
+        return self.c[key] | (curses.A_BOLD if self._boldable.get(key) else 0)
 
     def put(self, y, x, text, attr=0, width=None):
         h, w = self.scr.getmaxyx()
@@ -227,7 +269,7 @@ class App:
         top = self.stack[-1]
         title = " batchdl %s %s " % (self.g("dot"), top.title)
         self.fill(0, 0, w, self.c["bar"])
-        self.put(0, 1, title, self.c["bar"] | curses.A_BOLD)
+        self.put(0, 1, title, self.bold("bar"))
         right = "daemon: %s " % ("running" if self.daemon_ok else "NOT RUNNING")
         self.put(0, max(0, w - len(right) - 1), right, self.c["bar"])
         try:
@@ -358,6 +400,10 @@ def choose(app, title, options, current=0, text=None):
             sel = (sel - 1) % len(options)
         elif k == DOWN:
             sel = (sel + 1) % len(options)
+        elif k == TOP:
+            sel = 0
+        elif k == BOTTOM:
+            sel = len(options) - 1
         elif k == ENTER:
             return sel
         elif k == BACK:
@@ -1397,6 +1443,8 @@ class ConfigScreen(ListScreen):
         if key == "ascii_ui":
             enc = (locale.getpreferredencoding() or "").lower()
             app.utf = "utf" in enc and not app.cfg["ascii_ui"]
+        if key == "theme":
+            app._init_colors()
         app.say("Saved %s = %s" % (label, config.display(key, app.cfg[key])))
 
 
