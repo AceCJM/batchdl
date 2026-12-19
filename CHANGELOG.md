@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-19
+
 ### Added
 - Web interface themes: Auto (follows the device), Light or Dark, with six accent colors. Saved in batchdl's settings, so every browser gets the same look.
 - Saved output folders: save a folder under a name and pick it with one click on the New batch page or in the folder browser. Manage them in Settings → Output folders.
