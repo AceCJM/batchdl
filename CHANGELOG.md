@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-19
+
 ### Added
 - **TrueNAS and HexOS.** `truenas/batchdl.yaml` installs batchdl as a custom app with TrueNAS's *Install via YAML*, which also works on a HexOS server. `hexos/batchdl.json` is a HexOS install script that sets up the folders, port and password by itself. CI installs the YAML with Docker Compose. Neither has been tried on a real TrueNAS or HexOS server yet.
 
