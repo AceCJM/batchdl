@@ -9,6 +9,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import string
 import threading
 import urllib.parse
@@ -26,11 +27,12 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/theme.js": ("theme.js", "text/javascript; charset=utf-8"),
 }
 # Settings the web page offers. Editor, theme and the like only apply to the terminal UI.
 WEB_DOWNLOAD_KEYS = list(config.DOWNLOAD_KEYS)
-WEB_SETTINGS_KEYS = ["user_agent", "headers", "auth_user", "auth_pass", "disk_margin_gb",
-                     "keep_part_on_remove", "checkpoint_mb"]
+WEB_SETTINGS_KEYS = list(config.CONNECTION_KEYS)
+APPEARANCE_KEYS = ["web_theme", "web_accent"]
 # Daemon commands the page may send as they are (POST /api/cmd).
 COMMANDS = {"pause_run", "resume_run", "cancel_run", "retry_failed", "remove_source",
             "remove_file", "toggle_file", "set_run_concurrency", "rename_run", "delete_run"}
@@ -93,6 +95,43 @@ def _check_dir_arg(path, what="folder"):
     return path
 
 
+MOUNTINFO = "/proc/self/mountinfo"
+# File systems the container runtime sets up itself, never folders mapped from the host.
+_SYSTEM_FS = {"proc", "sysfs", "tmpfs", "devpts", "mqueue", "cgroup", "cgroup2", "overlay",
+              "shm", "devtmpfs", "securityfs", "debugfs", "tracefs", "binfmt_misc", "nsfs"}
+
+
+def in_container():
+    """Set by the Docker image, where only folders mapped into the container are visible."""
+    return os.environ.get("BATCHDL_CONTAINER") == "1"
+
+
+def mapped_folders():
+    """Folders mapped into the container from the host, for shortcuts in the folder browser.
+    Leaves out system mounts and batchdl's own appdata."""
+    try:
+        with open(MOUNTINFO, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    own = {os.path.realpath(config.CONFIG_DIR), os.path.realpath(config.DATA_DIR),
+           os.path.realpath(config.RUN_DIR)}
+    found = set()
+    for line in lines:
+        left, _, right = line.partition(" - ")
+        fields, rest = left.split(), right.split()
+        if len(fields) < 5 or not rest or rest[0] in _SYSTEM_FS:
+            continue
+        mp = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+        top = mp.split("/")[1] if mp.startswith("/") else ""
+        if mp == "/" or top in ("proc", "sys", "dev", "etc", "run", "app"):
+            continue
+        if os.path.realpath(mp) in own or not os.path.isdir(mp) or not _allowed(mp):
+            continue
+        found.add(mp)
+    return sorted(found, key=str.lower)
+
+
 def browse(path):
     """List the subfolders of path. An empty path starts at the default output folder."""
     if not path:
@@ -126,8 +165,13 @@ def browse(path):
     parent = os.path.dirname(path)
     if parent == path or not _allowed(parent):
         parent = "drives" if os.name == "nt" and not _browse_root() and parent == path else None
-    return {"path": path, "parent": parent, "dirs": dirs[:5000], "sep": os.sep,
-            "writable": os.access(path, os.W_OK), "drives": False}
+    res = {"path": path, "parent": parent, "dirs": dirs[:5000], "sep": os.sep,
+           "writable": os.access(path, os.W_OK), "drives": False}
+    res["saved"] = [p for p in config.load()["output_presets"] if _allowed(p["path"])]
+    if in_container():
+        res["container"] = True
+        res["mapped"] = mapped_folders()
+    return res
 
 
 def config_view():
@@ -149,7 +193,56 @@ def config_view():
 
     return {"download": [field(k) for k in WEB_DOWNLOAD_KEYS],
             "settings": [field(k) for k in WEB_SETTINGS_KEYS],
-            "output_dir": cfg["output_dir"]}
+            "output_dir": cfg["output_dir"],
+            "appearance": {"theme": cfg["web_theme"], "accent": cfg["web_accent"],
+                           "themes": _choices("web_theme"), "accents": _choices("web_accent")},
+            "presets": {"folders": cfg["output_presets"],
+                        "download": [_preset_view(p) for p in cfg["download_presets"]],
+                        "connection": [_preset_view(p) for p in cfg["connection_presets"]]},
+            "active": {g: _active_preset(cfg, g) for g in config.PRESET_GROUPS}}
+
+
+def _choices(key):
+    return config.SCHEMA[key][1].split(":", 1)[1].split("|")
+
+
+def _form_value(k, v):
+    """A stored value as the page's form shows it."""
+    typ = config.SCHEMA[k][1]
+    if typ == "secret":
+        return {"set": bool(v)}  # never sent to the browser
+    if typ == "headers":
+        return "\n".join(v)
+    return v
+
+
+def _preset_view(p):
+    return {"name": p["name"], "values": {k: _form_value(k, v) for k, v in p["values"].items()}}
+
+
+def _active_preset(cfg, group):
+    """The preset whose values all match the current settings, if any."""
+    for p in cfg[group + "_presets"]:
+        if p["values"] and all(cfg.get(k) == v for k, v in p["values"].items()):
+            return p["name"]
+    return None
+
+
+def _parse_value(cfg, k, v):
+    """A value from the page's form, converted for storage. Raises ValueError or ApiError."""
+    typ = config.SCHEMA[k][1]
+    if typ == "secret":  # {"clear": true}, {"value": "..."}, or anything else to keep it
+        if isinstance(v, dict):
+            if v.get("clear"):
+                return ""
+            if v.get("value"):
+                return str(v["value"])
+        return cfg[k]
+    if typ == "headers" and isinstance(v, str):
+        v = [h.strip() for h in v.splitlines()]
+    if k == "output_dir" and str(v).strip():
+        v = _check_dir_arg(v)
+    return config.coerce(k, v)
 
 
 def save_config(values):
@@ -158,22 +251,11 @@ def save_config(values):
     cfg = config.load()
     errors = {}
     for k, v in values.items():
-        if k not in WEB_DOWNLOAD_KEYS + WEB_SETTINGS_KEYS + ["output_dir"]:
+        if k not in WEB_DOWNLOAD_KEYS + WEB_SETTINGS_KEYS + APPEARANCE_KEYS + ["output_dir"]:
             errors[k] = "not a setting"
             continue
-        typ = config.SCHEMA[k][1]
-        if typ == "secret" and isinstance(v, dict):  # {"clear": true} or {"value": "..."}
-            if v.get("clear"):
-                cfg[k] = ""
-            elif v.get("value"):
-                cfg[k] = str(v["value"])
-            continue
-        if typ == "headers" and isinstance(v, str):
-            v = [h.strip() for h in v.splitlines()]
         try:
-            if k == "output_dir" and str(v).strip():
-                v = _check_dir_arg(v)
-            cfg[k] = config.coerce(k, v)
+            cfg[k] = _parse_value(cfg, k, v)
         except (ValueError, TypeError) as e:
             errors[k] = str(e) or "invalid value"
         except ApiError as e:
@@ -182,6 +264,69 @@ def save_config(values):
         raise ApiError("Some settings were not saved", 400, {"errors": errors})
     config.save(cfg)
     return cfg
+
+
+def _find(presets, name):
+    for i, p in enumerate(presets):
+        if p["name"].lower() == name.lower():
+            return i
+    return -1
+
+
+def change_presets(data):
+    """Save, rename, delete or apply a preset. Returns True if the settings changed (apply)."""
+    kind, action = data.get("kind"), data.get("action")
+    key = {"folders": "output_presets", "download": "download_presets",
+           "connection": "connection_presets"}.get(kind)
+    if not key or action not in ("save", "rename", "delete", "apply"):
+        raise ApiError("Unknown preset action")
+    cfg = config.load()
+    presets = cfg[key]
+    try:
+        name = config.preset_name(data.get("name"))
+    except ValueError as e:
+        raise ApiError(str(e))
+    i = _find(presets, name)
+    if action != "save" and i < 0:
+        raise ApiError("No preset named '%s'" % name, 404)
+    if action == "save":
+        if kind == "folders":
+            new = {"name": name, "path": _check_dir_arg(data.get("path"), "folder")}
+        else:
+            values, errors = data.get("values") or {}, {}
+            if not isinstance(values, dict):
+                raise ApiError("Expected an object of settings")
+            stored = {}
+            for k in config.PRESET_GROUPS[kind]:
+                try:
+                    stored[k] = _parse_value(cfg, k, values[k]) if k in values else cfg[k]
+                except (ValueError, TypeError, ApiError) as e:
+                    errors[k] = str(e) or "invalid value"
+            if errors:
+                raise ApiError("Fix the highlighted settings first", 400, {"errors": errors})
+            new = {"name": name, "values": stored}
+        if i >= 0:
+            presets[i] = new
+        else:
+            presets.append(new)
+    elif action == "rename":
+        try:
+            new_name = config.preset_name(data.get("new_name"))
+        except ValueError as e:
+            raise ApiError(str(e))
+        j = _find(presets, new_name)
+        if j >= 0 and j != i:
+            raise ApiError("There is already a preset named '%s'" % presets[j]["name"])
+        presets[i]["name"] = new_name
+    elif action == "delete":
+        del presets[i]
+    else:  # apply
+        if kind == "folders":
+            cfg["output_dir"] = _check_dir_arg(presets[i]["path"], "folder")
+        else:
+            cfg.update(presets[i]["values"])
+    config.save(cfg)
+    return action == "apply"
 
 
 def tail_log(lines=200):
@@ -371,6 +516,10 @@ def make_handler(dispatch, password=None):
             if path == "/api/config":
                 save_config(data.get("values"))
                 self._call("reload_config")
+                return config_view()
+            if path == "/api/presets":
+                if change_presets(data):
+                    self._call("reload_config")
                 return config_view()
             if path == "/api/mkdir":
                 parent = _check_dir_arg(data.get("path"))

@@ -478,6 +478,29 @@ class TestPortability(unittest.TestCase):
             srv.server_close()
 
 
+class TestTuiSettingsSave(unittest.TestCase):
+    def test_keeps_changes_made_elsewhere(self):
+        import copy
+        from batchdl import tui
+        saved = config.load()
+        try:
+            app = tui.App.__new__(tui.App)  # no screen needed for saving
+            app.cfg = config.load()
+            app._cfg_base = copy.deepcopy(app.cfg)
+            app.call = lambda *a, **kw: None
+            other = config.load()  # meanwhile, the web interface saves a preset and a setting
+            other["download_presets"] = [{"name": "Web", "values": {"max_per_host": 1}}]
+            other["user_agent"] = "from-web"
+            config.save(other)
+            app.cfg["max_retries"] = 3  # the terminal UI changes one setting
+            app.save_cfg()
+            cfg = config.load()
+            self.assertEqual((cfg["max_retries"], cfg["user_agent"], cfg["download_presets"][0]["name"]),
+                             (3, "from-web", "Web"))
+        finally:
+            config.save(saved)
+
+
 class TestWeb(unittest.TestCase):
     """The web interface's HTTP API, against a real engine and the local mirror."""
 
@@ -590,6 +613,68 @@ class TestWeb(unittest.TestCase):
         self.req("/api/config", {"values": {"auth_pass": {"clear": True}}})
         self.assertEqual(config.load()["auth_pass"], "")
 
+    def test_appearance(self):
+        c = self.req("/api/config")[1]["result"]["appearance"]
+        self.assertEqual((c["theme"], c["accent"]), ("auto", "cyan"))
+        code, r = self.req("/api/config", {"values": {"web_theme": "dark", "web_accent": "green"}})
+        self.assertEqual(code, 200, r)
+        self.assertEqual((config.load()["web_theme"], config.load()["web_accent"]), ("dark", "green"))
+        code, r = self.req("/api/config", {"values": {"web_accent": "plaid"}})
+        self.assertEqual((code, list(r["errors"])), (400, ["web_accent"]))
+        self.assertEqual(self.req("/theme.js")[0], 200)
+
+    def test_folder_presets(self):
+        movies = os.path.join(self.out, "Movies")
+        os.makedirs(movies, exist_ok=True)
+        P = lambda **kw: self.req("/api/presets", dict(kind="folders", **kw))
+        code, r = P(action="save", name="  Movies ", path=movies)
+        self.assertEqual(code, 200, r)
+        self.assertEqual(r["result"]["presets"]["folders"], [{"name": "Movies", "path": movies}])
+        self.assertEqual(P(action="save", name="", path=movies)[0], 400)
+        self.assertEqual(P(action="save", name="x", path="relative")[0], 400)
+        P(action="save", name="TV", path=self.out)
+        self.assertEqual(P(action="rename", name="tv", new_name="movies")[0], 400)  # name taken
+        P(action="rename", name="tv", new_name="Shows")
+        r = self.req("/api/browse?path=" + urllib.parse.quote(movies))[1]["result"]
+        self.assertEqual([p["name"] for p in r["saved"]], ["Movies", "Shows"])
+        P(action="apply", name="Movies")
+        self.assertEqual(config.load()["output_dir"], movies)
+        P(action="delete", name="Movies")
+        self.assertEqual(P(action="delete", name="Movies")[0], 404)
+        self.assertEqual([p["name"] for p in config.load()["output_presets"]], ["Shows"])
+        self.assertTrue(os.path.isdir(movies))  # only the shortcut goes
+
+    def test_settings_presets(self):
+        P = lambda **kw: self.req("/api/presets", kw)
+        code, r = P(kind="download", action="save", name="Gentle",
+                    values={"max_per_host": "1", "requests_per_sec": "0.5"})
+        self.assertEqual(code, 200, r)
+        gentle = r["result"]["presets"]["download"][0]
+        self.assertEqual((gentle["values"]["max_per_host"], gentle["values"]["max_concurrent"]),
+                         (1, config.load()["max_concurrent"]))  # unsent keys keep current values
+        self.assertIsNone(r["result"]["active"]["download"])
+        code, r = P(kind="download", action="save", name="Bad", values={"max_concurrent": 0})
+        self.assertEqual((code, list(r["errors"])), (400, ["max_concurrent"]))
+        code, r = P(kind="connection", action="save", name="Mirror A",
+                    values={"headers": "Cookie: a=b\nX-Y: 1", "auth_user": "me",
+                            "auth_pass": {"value": "pw1"}})
+        self.assertEqual(code, 200, r)
+        view = r["result"]["presets"]["connection"][0]["values"]
+        self.assertEqual((view["headers"], view["auth_pass"]), ("Cookie: a=b\nX-Y: 1", {"set": True}))
+        self.assertNotIn("pw1", json.dumps(r))  # secrets never go back to the page
+        self.assertEqual(config.load()["auth_pass"], "")  # saving a preset changes nothing
+        code, r = P(kind="connection", action="apply", name="mirror a")
+        self.assertEqual(code, 200, r)
+        cfg = config.load()
+        self.assertEqual((cfg["auth_user"], cfg["auth_pass"], cfg["headers"]),
+                         ("me", "pw1", ["Cookie: a=b", "X-Y: 1"]))
+        self.assertEqual(r["result"]["active"]["connection"], "Mirror A")
+        self.assertEqual(self.eng.cfg["auth_pass"], "pw1")  # daemon reloaded
+        P(kind="download", action="apply", name="Gentle")
+        self.assertEqual((config.load()["max_per_host"], config.load()["requests_per_sec"]), (1, 0.5))
+        self.assertEqual(P(kind="nope", action="save", name="x")[0], 400)
+        self.assertEqual(P(kind="download", action="explode", name="x")[0], 400)
+
     def test_folder_browser(self):
         os.makedirs(os.path.join(self.out, "b dir"), exist_ok=True)
         r = self.req("/api/browse?path=" + urllib.parse.quote(self.out))[1]["result"]
@@ -599,6 +684,31 @@ class TestWeb(unittest.TestCase):
         self.assertTrue(os.path.isdir(os.path.join(self.out, "new one")))
         self.assertEqual(self.req("/api/mkdir", {"path": self.out, "name": "../x"})[0], 400)
         self.assertEqual(self.req("/api/browse?path=relative")[0], 400)
+
+    def test_container_folder_note(self):
+        from batchdl import web
+        media = os.path.join(self.out, "media share")
+        os.makedirs(media, exist_ok=True)
+        esc = media.replace(" ", "\\040")
+        info = os.path.join(TMP, "mountinfo")
+        with open(info, "w", encoding="utf-8") as f:
+            f.write("20 1 0:30 / / rw - overlay overlay rw\n"
+                    "21 20 0:31 / /proc rw - proc proc rw\n"
+                    "22 20 0:40 /media %s rw,relatime - fuse.shfs shfs rw\n" % esc +
+                    "23 20 8:1 /appdata %s rw - xfs /dev/sdb1 rw\n" % config.CONFIG_DIR.replace(" ", "\\040") +
+                    "24 20 8:1 /hosts /etc/hosts rw - xfs /dev/sdb1 rw\n"
+                    "25 20 8:1 /gone /no/such/dir rw - xfs /dev/sdb1 rw\n")
+        old_info, web.MOUNTINFO = web.MOUNTINFO, info
+        try:
+            self.assertEqual(web.mapped_folders(), [media])
+            r = self.req("/api/browse?path=" + urllib.parse.quote(self.out))[1]["result"]
+            self.assertNotIn("container", r)
+            os.environ["BATCHDL_CONTAINER"] = "1"
+            r = self.req("/api/browse?path=" + urllib.parse.quote(self.out))[1]["result"]
+            self.assertEqual((r["container"], r["mapped"]), (True, [media]))
+        finally:
+            web.MOUNTINFO = old_info
+            os.environ.pop("BATCHDL_CONTAINER", None)
 
     def test_listen_spec(self):
         from batchdl.web import parse_listen

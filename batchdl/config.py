@@ -75,6 +75,17 @@ SCHEMA = {
               "Color theme", "Highlight color of the interface. Uses your terminal's own palette. "
               "light: for terminals with a light background. high-contrast: white highlights. "
               "mono: no colors, reverse video only."),
+    # Web interface (not shown in the terminal UI)
+    "web_theme": ("auto", "choice:auto|light|dark", "Web theme",
+                  "auto follows the device's light or dark setting."),
+    "web_accent": ("cyan", "choice:cyan|blue|green|purple|pink|orange", "Web accent color",
+                   "Color of buttons, links and progress bars in the web interface."),
+    "output_presets": ([], "presets:folders", "Saved output folders",
+                       "Named output folders to pick from when starting a batch."),
+    "download_presets": ([], "presets:download", "Download presets",
+                         "Named sets of Download settings."),
+    "connection_presets": ([], "presets:connection", "Connection and disk presets",
+                           "Named sets of Connection and disk settings."),
 }
 
 DOWNLOAD_KEYS = ["max_concurrent", "max_per_host", "requests_per_sec", "max_retries",
@@ -84,6 +95,10 @@ SETTINGS_KEYS = ["editor", "user_agent", "headers", "auth_user", "auth_pass",
                  "disk_margin_gb", "keep_part_on_remove", "checkpoint_mb", "theme", "ascii_ui"]
 if os.name == "nt":
     SETTINGS_KEYS.insert(SETTINGS_KEYS.index("theme"), "keep_awake")
+# The "Connection and disk" settings: those that make sense outside a terminal.
+CONNECTION_KEYS = ["user_agent", "headers", "auth_user", "auth_pass", "disk_margin_gb",
+                   "keep_part_on_remove", "checkpoint_mb"]
+PRESET_GROUPS = {"download": DOWNLOAD_KEYS, "connection": CONNECTION_KEYS}
 
 _lock = threading.Lock()
 
@@ -92,9 +107,46 @@ def defaults():
     return {k: (list(v[0]) if isinstance(v[0], list) else v[0]) for k, v in SCHEMA.items()}
 
 
+def preset_name(value):
+    name = " ".join(str(value or "").split())
+    if not name:
+        raise ValueError("Enter a name")
+    if len(name) > 60:
+        raise ValueError("Keep the name under 60 characters")
+    return name
+
+
+def _coerce_presets(kind, value):
+    """A list of {"name", "path"} (folders) or {"name", "values"} (settings groups)."""
+    if not isinstance(value, list):
+        raise ValueError("must be a list")
+    out, seen = [], set()
+    for p in value:
+        if not isinstance(p, dict):
+            raise ValueError("each preset must be an object")
+        name = preset_name(p.get("name"))
+        if name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        if kind == "folders":
+            path = str(p.get("path") or "").strip()
+            if not path or not os.path.isabs(os.path.expanduser(path)):
+                raise ValueError("preset '%s' needs a full path" % name)
+            out.append({"name": name, "path": os.path.abspath(os.path.expanduser(path))})
+        else:
+            vals = p.get("values")
+            if not isinstance(vals, dict):
+                raise ValueError("preset '%s' has no values" % name)
+            out.append({"name": name, "values": {k: coerce(k, vals[k])
+                                                 for k in PRESET_GROUPS[kind] if k in vals}})
+    return out
+
+
 def coerce(key, value):
     """Convert a value (often a string typed in the UI) to the key's type. Raises ValueError."""
     typ = SCHEMA[key][1]
+    if typ.startswith("presets:"):
+        return _coerce_presets(typ.split(":", 1)[1], value)
     if typ == "int":
         v = int(str(value).strip())
         if v < 0:
@@ -175,6 +227,8 @@ def display(key, value):
         return "on" if value else "off"
     if typ == "headers":
         return ";; ".join(value) if value else "(none)"
+    if typ.startswith("presets:"):
+        return ", ".join(p["name"] for p in value) or "(none)"
     if typ == "path":
         return value or "(current directory)"
     if key == "bandwidth_limit_kbps" and not value:

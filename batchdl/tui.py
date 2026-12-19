@@ -1,4 +1,5 @@
 """Terminal interface (curses). Arrow keys or vim keys: j/k move, l/Enter select, h/Esc/q back."""
+import copy
 import locale
 import os
 import sys
@@ -102,6 +103,7 @@ class App:
     def __init__(self, stdscr):
         self.scr = stdscr
         self.cfg = config.load()
+        self._cfg_base = copy.deepcopy(self.cfg)
         self.stack = []
         self.toast = None
         self.toast_until = 0
@@ -212,7 +214,15 @@ class App:
         return None
 
     def save_cfg(self):
-        config.save(self.cfg)
+        # Write only what changed here, on top of the file as it is now, so settings and
+        # presets saved meanwhile from the web interface are kept.
+        fresh = config.load()
+        for k, v in self.cfg.items():
+            if v != self._cfg_base.get(k):
+                fresh[k] = v
+        config.save(fresh)
+        self.cfg = fresh
+        self._cfg_base = copy.deepcopy(fresh)
         self.call("reload_config", quiet=True)
 
     # -- screen stack

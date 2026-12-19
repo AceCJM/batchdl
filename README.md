@@ -241,6 +241,12 @@ then `systemctl --user restart batchdl`. The terminal UI and the web page can be
 
 The page has the same features as the terminal UI: new batches (paste URLs or load a text file, with a live check of what's valid), active runs with per-file progress, pause, resume, add or remove URLs and files, retry, per-run concurrency, history, settings, the event log and the daemon log. It works on phones too.
 
+It also has a few extras of its own, all under **Settings**:
+
+- **Appearance:** Auto (follows your device), Light or Dark, and an accent color.
+- **Saved output folders:** name the folders you download to often. They show up as one-click choices under *Save to* on the New batch page, and in the folder browser. On the New batch page, type or browse to a folder and click **+ Save folder**.
+- **Presets** for the *Download* and *Connection and disk* settings: **Save as preset…** stores the values shown in that section (for example a gentle profile with one connection per host, or the headers and login for one mirror), and **Apply** switches back to them. The page shows which preset the current settings match.
+
 **Security:** the web interface can start downloads into any folder the daemon can write to. Without `BATCHDL_WEB_PASSWORD`, anyone who can reach the port can use it, so only leave the password off when it listens on `127.0.0.1` or a network you trust. It uses HTTP Basic auth, so put it behind an HTTPS reverse proxy before exposing it to the internet. Set `BATCHDL_BROWSE_ROOT` to limit the folder browser to one folder.
 
 ### Command line
@@ -278,6 +284,7 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Boxes or bars look broken:** turn on *Settings → ASCII-only interface*, or use a UTF-8 locale.
 - **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
 - **Daemon problems:** see `journalctl --user -u batchdl` (Linux) and *Other → Daemon log file*.
+- **Docker/Unraid: the folder browser doesn't show my shares (`/mnt` is empty):** the container only sees folders mapped into it. Point the *Downloads* path at the share you want (e.g. `/mnt/user/media`), or add another path; it then shows up under *Mapped folders* in the browser.
 - **Docker/Unraid: "not writable" or permission errors:** the container writes as `PUID:PGID`. Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
 - **Web page: "web interface not started":** the port is taken. Pick another with `--web` or `BATCHDL_WEB`; the daemon keeps running without it.
 - **Windows: `batchdl` is not recognized:** open a new terminal window after installing, so it picks up the new `PATH`. Or run `%LOCALAPPDATA%\Programs\batchdl\batchdl.cmd`.

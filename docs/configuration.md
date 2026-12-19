@@ -34,6 +34,18 @@ All settings can be changed from the menus (**Download config** and **Settings**
 | `ascii_ui` | ASCII-only interface | on/off | off | Use plain characters if boxes look broken. |
 | `output_dir` | Default output directory | path | (empty) | Empty means the directory you start batchdl from. |
 
+### Web interface only
+
+These are set from the web page; the terminal UI leaves them alone.
+
+| Key | Setting | Values | Default | Notes |
+|---|---|---|---|---|
+| `web_theme` | Web theme | `auto` / `light` / `dark` | `auto` | auto follows the device's light or dark setting. |
+| `web_accent` | Web accent color | `cyan` / `blue` / `green` / `purple` / `pink` / `orange` | `cyan` | Color of buttons, links and progress bars. |
+| `output_presets` | Saved output folders | list of `{"name", "path"}` | `[]` | One-click choices on the New batch page and in the folder browser. |
+| `download_presets` | Download presets | list of `{"name", "values"}` | `[]` | Named sets of the Download settings (`max_concurrent` … `if_exists`). |
+| `connection_presets` | Connection and disk presets | list of `{"name", "values"}` | `[]` | Named sets of `user_agent`, `headers`, `auth_user`, `auth_pass`, `disk_margin_gb`, `keep_part_on_remove`, `checkpoint_mb`. A preset's `auth_pass` is stored in config.json like the main one, and never sent to the browser. |
+
 ## Per-run settings
 
 Inside a run (Active runs → open a run) press `c` to cap that run's concurrent downloads. The global *Max concurrent downloads* and *Max connections per host* limits still apply on top, so several runs together never exceed them.

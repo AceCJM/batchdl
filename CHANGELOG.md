@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- Web interface themes: Auto (follows the device), Light or Dark, with six accent colors. Saved in batchdl's settings, so every browser gets the same look.
+- Saved output folders: save a folder under a name and pick it with one click on the New batch page or in the folder browser. Manage them in Settings → Output folders.
+- Presets for the Download and Connection and disk settings: save the current values under a name and switch back to them later. The page shows which preset the current settings match. Saved passwords are never sent to the browser.
+- Docker: the web folder browser explains that only folders mapped into the container are visible, and has shortcuts to each mapped folder.
+
+### Fixed
+- Saving settings in the terminal UI no longer overwrites changes saved from the web interface meanwhile.
+- The web log page no longer shows a stray "null" next to the Run events tab.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added
