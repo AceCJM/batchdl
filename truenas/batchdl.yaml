@@ -1,0 +1,40 @@
+# batchdl for TrueNAS and HexOS.
+# In TrueNAS: Apps > Discover Apps > (three dots) > Install via YAML.
+# Change every line marked CHANGE, then save.
+services:
+  batchdl:
+    image: ghcr.io/acecjm/batchdl:latest
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      BATCHDL_WEB_PASSWORD: "change-me"  # CHANGE. Any user name works with it.
+      # 568 is TrueNAS's "apps" user. Downloaded files belong to it.
+      PUID: "568"
+      PGID: "568"
+      UMASK: "002"
+      TZ: "Etc/UTC"
+    ports:
+      - "8977:8977"
+    volumes:
+      # Settings, the download database and the log. Use a fast (SSD) pool if you have one.
+      - /mnt/POOL/apps/batchdl:/config  # CHANGE the part before the colon
+      # Where downloads go. The folder must exist and the "apps" user must be able to write to it.
+      - type: bind
+        source: /mnt/POOL/downloads  # CHANGE
+        target: /downloads
+        bind:
+          create_host_path: false  # a mistyped path stops the install instead of making an empty folder
+      # Optional: more folders to save into. They appear under "Mapped folders" in the folder browser.
+      # - type: bind
+      #   source: /mnt/POOL/media
+      #   target: /media
+      #   bind:
+      #     create_host_path: false
+
+# Adds the "Web UI" button in TrueNAS.
+x-portals:
+  - name: Web UI
+    scheme: http
+    host: 0.0.0.0
+    port: 8977
+    path: /

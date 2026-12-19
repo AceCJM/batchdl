@@ -59,6 +59,19 @@ jobs:
           docker logs bdl
           docker logs bdl 2>&1 | grep -q "daemon stopped"
 
+      - name: Test the TrueNAS app
+        run: |
+          set -eu
+          mkdir -p nas/apps nas/downloads
+          sudo chown 568:568 nas/downloads
+          sed -e "s#/mnt/POOL#$PWD/nas#" -e 's#ghcr.io/acecjm/batchdl:latest#batchdl:test#' \
+            truenas/batchdl.yaml > nas/compose.yaml
+          grep -q 'image: batchdl:test' nas/compose.yaml
+          docker compose -p nas -f nas/compose.yaml up -d --wait --wait-timeout 120
+          curl -fs -u any:change-me http://127.0.0.1:8977/api/config | grep -q '"/downloads"'
+          test "$(docker compose -p nas -f nas/compose.yaml exec -T batchdl stat -c %u:%g /proc/1 /config/state.db | sort -u)" = 568:568
+          docker compose -p nas -f nas/compose.yaml down
+
       - name: Image tags
         if: github.event_name != 'pull_request'
         id: meta

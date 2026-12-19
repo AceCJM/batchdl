@@ -38,3 +38,4 @@ The Docker image is built and tested in CI (`.github/workflows/docker.yml`). To 
 - Keep each PR to one change, and explain what it does.
 - Make sure both test commands pass.
 - Add a line to `CHANGELOG.md` under *Unreleased*.
+- A release that changes `VERSION` also changes `hexos/batchdl.json`: the image tag, `metadata.version` and `changeLog`, and a higher `script.version`. A test checks them.

@@ -9,7 +9,7 @@
 
 Paste a list of file and folder URLs into your editor (nano, vim, Notepad...). batchdl walks the folders and downloads everything in order. It runs in the background, so you can log out of SSH or close the window and check back later. Interrupted downloads resume from a checkpoint and are never left corrupted.
 
-It runs on **Linux** and **Windows**, and as a **Docker container or Unraid app** with a web interface. It is written in pure Python 3 using only the standard library. Nothing to `pip install`.
+It runs on **Linux** and **Windows**, and as a **Docker container, Unraid app or TrueNAS / HexOS app** with a web interface. It is written in pure Python 3 using only the standard library. Nothing to `pip install`.
 
 <p align="center">
   <img src="docs/screenshots/detail.svg" alt="batchdl run view: a folder of films downloading, with per-file progress bars, sizes and speeds" width="868">
@@ -42,7 +42,7 @@ Works with Apache, nginx, Caddy, lighttpd and Python `http.server` style index p
 - Python **3.9+** from [python.org](https://www.python.org/downloads/) or `winget install Python.Python.3.13`. No extra packages: batchdl draws its interface with the Windows console API itself.
 - Windows Terminal is recommended; the classic console works too. Notepad is used for URL lists unless you pick another editor.
 
-**Docker / Unraid**
+**Docker / Unraid / TrueNAS / HexOS**
 - Any amd64 or arm64 Docker host. The image is `ghcr.io/acecjm/batchdl`.
 
 Developed on Debian 13 and Windows 11. CI tests Python 3.11-3.14 on Linux and Windows, and builds and tests the Docker image.
@@ -110,6 +110,20 @@ batchdl isn't in Community Applications yet, so add its template by hand once:
 | PUID / PGID / UMASK | `99` / `100` / `000` | Downloaded files belong to `nobody:users`, like other Unraid apps. |
 
 Updates arrive like any other container (**Check for Updates**). Downloads in progress resume from their checkpoints after an update or a server restart. The terminal interface is still there: `docker exec -it batchdl batchdl`.
+
+### TrueNAS and HexOS
+
+HexOS runs on TrueNAS, so the same custom app works on both. You need TrueNAS 24.10 or later. These files are new and haven't been tried on a real server yet, so please [open an issue](https://github.com/AceCJM/batchdl/issues) if something doesn't work.
+
+1. Open the TrueNAS web interface. On HexOS, there is a link to it in HexOS's **Settings**.
+2. Choose or create two folders (datasets): one for batchdl's settings, and one for downloads. The `apps` user (568) must be able to write to the downloads folder. On HexOS, **Settings → Locations** shows where your Downloads, Movies and Shows folders are.
+3. Go to **Apps → Discover Apps**, open the **⋮** menu next to *Custom App*, and pick **Install via YAML**.
+4. Name it `batchdl`, paste in [`truenas/batchdl.yaml`](truenas/batchdl.yaml), and change the lines marked `CHANGE`: the password and the `/mnt/POOL/...` paths. To save straight into your media folders, add them in the optional part at the end of `volumes`.
+5. Save, wait for the app to show as running, then click **Web UI**, or go to `http://<your-server>:8977`. On HexOS the app also shows up with your other installed apps.
+
+TrueNAS offers an **Update** on the app when there is a newer image. Downloads in progress resume from their checkpoints afterwards.
+
+**HexOS install script.** [`hexos/batchdl.json`](hexos/batchdl.json) does the same without any paths to fill in: it puts the settings on your fast storage, saves to a `batchdl` folder in your Downloads location, adds your Media, Movies, Shows, Music and Videos folders to the folder browser, and makes up a password you can change during the install. It goes in HexOS's **Custom Install** editor, which needs *Expert mode* and *Experimental features* (Settings → Preferences → Advanced Settings). HexOS documents that button on an app's own page, and batchdl isn't in the HexOS catalog yet, so if you can't find a place to paste the script, use the YAML above. The script is pinned to one batchdl version.
 
 ### Docker
 
@@ -285,7 +299,7 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
 - **Daemon problems:** see `journalctl --user -u batchdl` (Linux) and *Other → Daemon log file*.
 - **Docker/Unraid: the folder browser doesn't show my shares (`/mnt` is empty):** the container only sees folders mapped into it. Point the *Downloads* path at the share you want (e.g. `/mnt/user/media`), or add another path; it then shows up under *Mapped folders* in the browser.
-- **Docker/Unraid: "not writable" or permission errors:** the container writes as `PUID:PGID`. Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
+- **Docker/Unraid/TrueNAS: "not writable" or permission errors:** the container writes as `PUID:PGID` (568:568, the `apps` user, on TrueNAS and HexOS). Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
 - **Web page: "web interface not started":** the port is taken. Pick another with `--web` or `BATCHDL_WEB`; the daemon keeps running without it.
 - **Windows: `batchdl` is not recognized:** open a new terminal window after installing, so it picks up the new `PATH`. Or run `%LOCALAPPDATA%\Programs\batchdl\batchdl.cmd`.
 - **Windows: "running scripts is disabled on this system":** start the installer with `powershell -ExecutionPolicy Bypass -File install.ps1` as shown above; this doesn't change any setting.

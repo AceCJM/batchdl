@@ -1,0 +1,211 @@
+{
+  "version": 6,
+  "custom": true,
+  "metadata": {
+    "name": "batchdl",
+    "description": "Download whole folders from web file listings in the background. Paste file and folder links, and batchdl fetches everything in order, carries on after a restart, and limits its connections so busy servers don't turn it away.",
+    "icon": "batchdl/icon.png",
+    "version": "1.3.0",
+    "categories": [
+      "productivity"
+    ],
+    "keywords": [
+      "download",
+      "downloader",
+      "batch",
+      "http",
+      "mirror",
+      "directory listing"
+    ],
+    "homepage": "https://github.com/AceCJM/batchdl",
+    "sources": [
+      "https://github.com/AceCJM/batchdl"
+    ],
+    "screenshots": []
+  },
+  "script": {
+    "version": "1.0.0",
+    "changeLog": "Runs ghcr.io/acecjm/batchdl 1.3.0."
+  },
+  "requirements": {
+    "locations": [
+      "ApplicationsPerformance",
+      "Downloads",
+      "Media",
+      "Movies",
+      "Shows",
+      "Music",
+      "Videos"
+    ],
+    "specifications": [
+      "1CORE",
+      "1GB",
+      "1GBRAM"
+    ],
+    "permissions": [
+      "READ_WRITE_LOCATIONS"
+    ],
+    "ports": [
+      8977
+    ]
+  },
+  "installation_questions": [
+    {
+      "question": "Web page password",
+      "description": "Asked for when you open batchdl. Any user name works with it.",
+      "type": "password",
+      "key": "web_password",
+      "required": true,
+      "default": "$RANDOM_STRING(16)"
+    }
+  ],
+  "ensure_directories_exists": [
+    {
+      "path": "$LOCATION(ApplicationsPerformance)"
+    },
+    {
+      "path": "$LOCATION(Downloads)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(Media)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(Movies)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(Shows)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(Music)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(Videos)",
+      "network_share": true
+    },
+    {
+      "path": "$LOCATION(ApplicationsPerformance)/batchdl/config",
+      "owner": {
+        "user": "apps",
+        "group": "apps"
+      },
+      "snapshot": {
+        "id": "config"
+      }
+    },
+    {
+      "path": "$LOCATION(Downloads)/batchdl",
+      "owner": {
+        "user": "apps",
+        "group": "apps"
+      }
+    }
+  ],
+  "app_values": {
+    "image": {
+      "repository": "ghcr.io/acecjm/batchdl",
+      "tag": "1.3.0",
+      "pull_policy": "missing"
+    },
+    "restart_policy": "unless-stopped",
+    "envs": [
+      {
+        "name": "BATCHDL_WEB_PASSWORD",
+        "value": "$QUESTION(web_password)"
+      },
+      {
+        "name": "PUID",
+        "value": "568"
+      },
+      {
+        "name": "PGID",
+        "value": "568"
+      },
+      {
+        "name": "UMASK",
+        "value": "002"
+      }
+    ],
+    "ports": [
+      {
+        "bind_mode": "published",
+        "port_number": "$PORT(8977)",
+        "container_port": 8977,
+        "protocol": "tcp",
+        "host_ips": []
+      }
+    ],
+    "portals": [
+      {
+        "name": "Web UI",
+        "scheme": "http",
+        "use_node_ip": true,
+        "host": "",
+        "port": "$PORT(8977)",
+        "path": "/"
+      }
+    ],
+    "storage": [
+      {
+        "type": "host_path",
+        "mount_path": "/config",
+        "host_path_config": {
+          "path": "$LOCATION(ApplicationsPerformance)/batchdl/config"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/downloads",
+        "host_path_config": {
+          "path": "$LOCATION(Downloads)/batchdl"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/media",
+        "host_path_config": {
+          "path": "$LOCATION(Media)"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/movies",
+        "host_path_config": {
+          "path": "$LOCATION(Movies)"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/shows",
+        "host_path_config": {
+          "path": "$LOCATION(Shows)"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/music",
+        "host_path_config": {
+          "path": "$LOCATION(Music)"
+        }
+      },
+      {
+        "type": "host_path",
+        "mount_path": "/videos",
+        "host_path_config": {
+          "path": "$LOCATION(Videos)"
+        }
+      }
+    ],
+    "resources": {
+      "enable_resource_limits": true,
+      "limits": {
+        "cpus": "$CPUS(50%, 2)",
+        "memory": "$MEMORY(5%, 1024)"
+      }
+    }
+  }
+}

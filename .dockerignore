@@ -5,5 +5,7 @@
 docs
 tests
 unraid
+truenas
+hexos
 install.sh
 install.ps1

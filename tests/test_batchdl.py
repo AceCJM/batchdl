@@ -4,6 +4,7 @@ Run from the batchdl folder:  python -m unittest discover -s tests -v
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -717,6 +718,42 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(parse_listen("[::]:8977"), ("::", 8977))
         with self.assertRaises(ValueError):
             parse_listen("70000")
+
+
+class TestAppTemplates(unittest.TestCase):
+    """The HexOS script and TrueNAS YAML, against the rules HexOS's catalog checks."""
+
+    def test_hexos_script(self):
+        with open(os.path.join(ROOT, "hexos", "batchdl.json"), encoding="utf-8") as f:
+            text = f.read()
+        s = json.loads(text)
+        app, req = s["app_values"], s["requirements"]
+        # released together with the image it names
+        self.assertEqual(app["image"]["tag"], config.VERSION)
+        self.assertEqual(s["metadata"]["version"], config.VERSION)
+        self.assertIn(config.VERSION, s["script"]["changeLog"])
+        self.assertRegex(s["script"]["version"], r"^\d+\.\d+\.\d+$")
+        self.assertTrue(os.path.isfile(os.path.join(ROOT, "hexos", s["metadata"]["icon"])))
+        self.assertEqual(set(re.findall(r"\$LOCATION\((\w+)\)", text)), set(req["locations"]))
+        self.assertEqual({int(p) for p in re.findall(r"\$PORT\((\d+)\)", text)}, set(req["ports"]))
+        self.assertEqual(set(re.findall(r"\$QUESTION\((\w+)\)", text)),
+                         {q["key"] for q in s["installation_questions"]})
+        # every mounted folder is made first, and nothing is mounted twice
+        made = {d["path"] for d in s["ensure_directories_exists"]}
+        self.assertLessEqual({m["host_path_config"]["path"] for m in app["storage"]}, made)
+        mounts = [m["mount_path"] for m in app["storage"]]
+        self.assertEqual(len(mounts), len(set(mounts)))
+        self.assertLessEqual({"/config", "/downloads"}, set(mounts))
+
+    def test_truenas_yaml(self):
+        with open(os.path.join(ROOT, "truenas", "batchdl.yaml"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        for key in ("services:", "x-portals:"):  # TrueNAS reads both at the top level
+            self.assertIn(key, lines)
+        for line in lines:
+            self.assertNotIn("\t", line)
+            if "/mnt/POOL" in line and not line.lstrip().startswith("#"):
+                self.assertIn("CHANGE", line)
 
 
 if __name__ == "__main__":
