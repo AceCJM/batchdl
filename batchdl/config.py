@@ -4,7 +4,7 @@ import json
 import os
 import threading
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 
 HOME = os.path.expanduser("~")
 if os.name == "nt":  # %APPDATA%\batchdl for settings, %LOCALAPPDATA%\batchdl for state

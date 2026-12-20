@@ -5,7 +5,7 @@
     "name": "batchdl",
     "description": "Download whole folders from web file listings in the background. Paste file and folder links, and batchdl fetches everything in order, carries on after a restart, and limits its connections so busy servers don't turn it away.",
     "icon": "batchdl/icon.png",
-    "version": "1.4.0",
+    "version": "1.4.1",
     "categories": [
       "productivity"
     ],
@@ -24,8 +24,8 @@
     "screenshots": []
   },
   "script": {
-    "version": "1.0.1",
-    "changeLog": "Runs ghcr.io/acecjm/batchdl 1.4.0."
+    "version": "1.0.2",
+    "changeLog": "Runs ghcr.io/acecjm/batchdl 1.4.1."
   },
   "requirements": {
     "locations": [
@@ -108,7 +108,7 @@
   "app_values": {
     "image": {
       "repository": "ghcr.io/acecjm/batchdl",
-      "tag": "1.4.0",
+      "tag": "1.4.1",
       "pull_policy": "missing"
     },
     "restart_policy": "unless-stopped",

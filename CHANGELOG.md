@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-20
+
 ### Added
 - README: how to install batchdl with TrueNAS's *Custom App* form, including the `PUID` and `PGID` it needs.
 

@@ -170,7 +170,7 @@ services:
       - ./downloads:/downloads
 ```
 
-Tags: `latest` (newest release), version tags such as `1.4.0` and `1.4`, and `edge` (the main branch). CLI commands work through `docker exec`, e.g. `docker exec batchdl batchdl status`.
+Tags: `latest` (newest release), version tags such as `1.4.1` and `1.4`, and `edge` (the main branch). CLI commands work through `docker exec`, e.g. `docker exec batchdl batchdl status`.
 
 ## Usage
 
