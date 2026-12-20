@@ -113,7 +113,7 @@ Updates arrive like any other container (**Check for Updates**). Downloads in pr
 
 ### TrueNAS and HexOS
 
-HexOS runs on TrueNAS, so the same custom app works on both. You need TrueNAS 24.10 or later. These files are new and haven't been tried on a real server yet, so please [open an issue](https://github.com/AceCJM/batchdl/issues) if something doesn't work.
+HexOS runs on TrueNAS, so the same custom app works on both. You need TrueNAS 24.10 or later. The Custom App form below is confirmed to work on a real TrueNAS server. The YAML file and the HexOS script haven't been tried on one yet, so please [open an issue](https://github.com/AceCJM/batchdl/issues) if something doesn't work.
 
 1. Open the TrueNAS web interface. On HexOS, there is a link to it in HexOS's **Settings**.
 2. Choose or create two folders (datasets): one for batchdl's settings, and one for downloads. The `apps` user (568) must be able to write to the downloads folder. On HexOS, **Settings → Locations** shows where your Downloads, Movies and Shows folders are.
