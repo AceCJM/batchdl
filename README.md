@@ -121,6 +121,20 @@ HexOS runs on TrueNAS, so the same custom app works on both. You need TrueNAS 24
 4. Name it `batchdl`, paste in [`truenas/batchdl.yaml`](truenas/batchdl.yaml), and change the lines marked `CHANGE`: the password and the `/mnt/POOL/...` paths. To save straight into your media folders, add them in the optional part at the end of `volumes`.
 5. Save, wait for the app to show as running, then click **Web UI**, or go to `http://<your-server>:8977`. On HexOS the app also shows up with your other installed apps.
 
+**With the form instead of YAML.** *Apps → Discover Apps → Custom App* opens a form. Fill in these parts and leave the rest as it is:
+
+| Section | What to enter |
+|---|---|
+| Application Name | `batchdl` |
+| Image Configuration | Repository `ghcr.io/acecjm/batchdl`, Tag `latest` |
+| Container Configuration → Environment Variables | `PUID` = `568`, `PGID` = `568`, `UMASK` = `002`, and `BATCHDL_WEB_PASSWORD` = a password of your choice |
+| Security Context Configuration | Leave *Custom User* **off**. batchdl starts as root to prepare its settings folder, then switches to `PUID:PGID` itself. |
+| Network Configuration → Ports | Host Port `8977`, Container Port `8977` |
+| Portal Configuration | Name `Web UI`, Protocol HTTP, Port `8977`, Path `/` |
+| Storage Configuration | Type *Host Path* for each: your settings folder with Mount Path `/config`, and your downloads folder with Mount Path `/downloads`. Add media folders the same way, e.g. with Mount Path `/media`. |
+
+Don't skip `PUID` and `PGID`: without them batchdl runs as 99:100, Unraid's default user, and TrueNAS answers "Permission denied" even when the `apps` user has full control of the folder.
+
 TrueNAS offers an **Update** on the app when there is a newer image. Downloads in progress resume from their checkpoints afterwards.
 
 **HexOS install script.** [`hexos/batchdl.json`](hexos/batchdl.json) does the same without any paths to fill in: it puts the settings on your fast storage, saves to a `batchdl` folder in your Downloads location, adds your Media, Movies, Shows, Music and Videos folders to the folder browser, and makes up a password you can change during the install. It goes in HexOS's **Custom Install** editor, which needs *Expert mode* and *Experimental features* (Settings → Preferences → Advanced Settings). HexOS documents that button on an app's own page, and batchdl isn't in the HexOS catalog yet, so if you can't find a place to paste the script, use the YAML above. The script is pinned to one batchdl version.
@@ -299,7 +313,7 @@ More detail: [docs/architecture.md](docs/architecture.md). Every setting: [docs/
 - **Some text is hard to read:** try another *Settings → Color theme*. `high-contrast` works with almost any dark color scheme, and `light` suits light backgrounds.
 - **Daemon problems:** see `journalctl --user -u batchdl` (Linux) and *Other → Daemon log file*.
 - **Docker/Unraid: the folder browser doesn't show my shares (`/mnt` is empty):** the container only sees folders mapped into it. Point the *Downloads* path at the share you want (e.g. `/mnt/user/media`), or add another path; it then shows up under *Mapped folders* in the browser.
-- **Docker/Unraid/TrueNAS: "not writable" or permission errors:** the container writes as `PUID:PGID` (568:568, the `apps` user, on TrueNAS and HexOS). Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
+- **Docker/Unraid/TrueNAS: "not writable" or permission errors:** the container writes as `PUID:PGID` (99:100 unless you set them; use 568:568, the `apps` user, on TrueNAS and HexOS). The error says which user batchdl runs as. Make the downloads folder writable by that user, or change PUID/PGID to match the folder's owner. The container log (`docker logs batchdl`) warns at start-up if `/downloads` can't be written.
 - **Web page: "web interface not started":** the port is taken. Pick another with `--web` or `BATCHDL_WEB`; the daemon keeps running without it.
 - **Windows: `batchdl` is not recognized:** open a new terminal window after installing, so it picks up the new `PATH`. Or run `%LOCALAPPDATA%\Programs\batchdl\batchdl.cmd`.
 - **Windows: "running scripts is disabled on this system":** start the installer with `powershell -ExecutionPolicy Bypass -File install.ps1` as shown above; this doesn't change any setting.

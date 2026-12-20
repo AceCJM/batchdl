@@ -1,4 +1,5 @@
 """Settings and paths for batchdl."""
+import errno
 import json
 import os
 import threading
@@ -236,6 +237,17 @@ def display(key, value):
     if key == "editor" and not value:
         return "(auto)"
     return str(value)
+
+
+def run_as_note(err=None):
+    """Which user batchdl runs as, to add to a permission error. Empty for other errors and
+    on Windows. Without err, the caller already knows that access was refused."""
+    if os.name == "nt" or (err is not None and err.errno not in (errno.EACCES, errno.EPERM)):
+        return ""
+    note = " (batchdl runs as user %d:%d" % (os.geteuid(), os.getegid())
+    if os.environ.get("BATCHDL_CONTAINER") == "1":
+        note += "; the container's PUID and PGID variables set this"
+    return note + ")"
 
 
 def ensure_dirs():

@@ -160,7 +160,7 @@ def browse(path):
                 except OSError:
                     pass
     except OSError as e:
-        raise ApiError("Cannot open %s: %s" % (path, e.strerror or e))
+        raise ApiError("Cannot open %s: %s%s" % (path, e.strerror or e, config.run_as_note(e)))
     dirs.sort(key=str.lower)
     parent = os.path.dirname(path)
     if parent == path or not _allowed(parent):
@@ -530,7 +530,8 @@ def make_handler(dispatch, password=None):
                 try:
                     os.makedirs(new, exist_ok=True)
                 except OSError as e:
-                    raise ApiError("Cannot create %s: %s" % (new, e.strerror or e))
+                    raise ApiError("Cannot create %s: %s%s" % (new, e.strerror or e,
+                                                              config.run_as_note(e)))
                 return {"path": new}
             raise ApiError("Not found", 404)
 

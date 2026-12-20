@@ -295,7 +295,8 @@ class Engine:
             db.event(f["run_id"], "Failed: %s: %s" % (f["rel_path"], e), "error")
         except Exception as e:  # unexpected bug or OS error: retry, counting toward the limit
             log.error("download error %s:\n%s", f["url"], traceback.format_exc())
-            self._retry(f, a, "%s: %s" % (type(e).__name__, e), None, None, False)
+            note = config_mod.run_as_note(e) if isinstance(e, PermissionError) else ""
+            self._retry(f, a, "%s: %s%s" % (type(e).__name__, e, note), None, None, False)
 
     def _retry(self, f, a, msg, retry_after, status, network):
         fid = f["id"]
@@ -493,9 +494,11 @@ class Engine:
         try:
             os.makedirs(output_dir, exist_ok=True)
         except OSError as e:
-            raise EngineError("Cannot create %s: %s" % (output_dir, e))
+            raise EngineError("Cannot create %s: %s%s" % (output_dir, e.strerror or e,
+                                                         config_mod.run_as_note(e)))
         if not os.access(output_dir, os.W_OK):
-            raise EngineError("Output directory is not writable: %s" % output_dir)
+            raise EngineError("Output directory is not writable: %s%s" % (
+                output_dir, config_mod.run_as_note()))
         name = (name or "").strip() or safe_name(url_basename(urls[0]))
         with self.cond:
             run_id = self.db.create_run(name, output_dir, "running" if start else "draft")

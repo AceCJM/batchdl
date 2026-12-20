@@ -686,6 +686,25 @@ class TestWeb(unittest.TestCase):
         self.assertEqual(self.req("/api/mkdir", {"path": self.out, "name": "../x"})[0], 400)
         self.assertEqual(self.req("/api/browse?path=relative")[0], 400)
 
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_permission_errors_name_the_user(self):
+        # Access is faked, since root (as in some containers) can open any folder.
+        from unittest import mock
+        who = "batchdl runs as user %d:%d" % (os.geteuid(), os.getegid())
+        denied = PermissionError(13, "Permission denied")
+        url = "/api/browse?path=" + urllib.parse.quote(self.out)
+        with mock.patch("batchdl.web.os.scandir", side_effect=denied):
+            code, r = self.req(url)
+            self.assertEqual((code, r["error"]), (400, "Cannot open %s: Permission denied (%s)"
+                                                  % (self.out, who)))
+            with mock.patch.dict(os.environ, {"BATCHDL_CONTAINER": "1"}):
+                self.assertIn("PUID and PGID", self.req(url)[1]["error"])
+        with mock.patch("batchdl.web.os.scandir", side_effect=OSError(5, "Input/output error")):
+            self.assertNotIn("runs as user", self.req(url)[1]["error"])  # not about permissions
+        with mock.patch("batchdl.engine.os.access", return_value=False):
+            with self.assertRaisesRegex(Exception, who):
+                self.eng.create_run("x", self.out, ["http://127.0.0.1:1/a.bin"], start=False)
+
     def test_container_folder_note(self):
         from batchdl import web
         media = os.path.join(self.out, "media share")

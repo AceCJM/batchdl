@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- README: how to install batchdl with TrueNAS's *Custom App* form, including the `PUID` and `PGID` it needs.
+
+### Changed
+- "Permission denied" and "not writable" errors say which user batchdl runs as and, in the container, that `PUID` and `PGID` set it.
+
 ## [1.4.0] - 2026-12-19
 
 ### Added

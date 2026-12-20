@@ -13,6 +13,7 @@ import os
 import socket
 import time
 
+from .config import run_as_note
 from .net import Cancelled, FatalError, RetryableError, content_range_total, open_url
 
 CHUNK = 256 * 1024
@@ -158,7 +159,7 @@ def download(job):
         except OSError as e:
             if e.errno == errno.ENOSPC:
                 raise DiskFull(str(e))
-            raise FatalError("Cannot write %s: %s" % (part, e))
+            raise FatalError("Cannot write %s: %s%s" % (part, e.strerror or e, run_as_note(e)))
         with fh:
             fh.seek(start)
             if start == 0:
